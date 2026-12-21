@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>MMusic.Server</RootNamespace>
+    <DefineConstants>$(DefineConstants);MAGNETAR</DefineConstants>
+    <GameDir>$(Dedicated64)</GameDir>
+    <DeployKind>Magnetar</DeployKind>
+    <DeployRoot>$(MagnetarData)</DeployRoot>
+    <ManifestFile>$(MSBuildThisFileDirectory)../MMusicServer.xml</ManifestFile>
+  </PropertyGroup>
+  <!-- TODO: reference Magnetar's PluginSdk (config, chat commands, Quasar UI) once Magnetar is installed:
+       <Reference Include="PluginSdk"><HintPath>$(MagnetarBin)/PluginSdk.dll</HintPath><Private>false</Private></Reference> -->
+  <Import Project="../GameReferences.targets" />
+</Project>

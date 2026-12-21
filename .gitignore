@@ -1,0 +1,17 @@
+bin/
+obj/
+*.user
+__pycache__/
+*.pyc
+
+# Audio test bench: recordings and generated reference samples (tools/audio-test/gen-samples.sh)
+tools/audio-test/out/
+tools/audio-test/samples/
+
+# Old probe outputs
+probe.opus
+probe.wav
+
+# Mod metadata with the Workshop owner's Steam ID: kept only in the publish repo (tools/mod-sync.sh)
+mod/MMusicSpeaker/deploy.json
+mod/MMusicSpeaker/modinfo.sbmi

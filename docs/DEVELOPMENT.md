@@ -1,0 +1,90 @@
+# Development
+
+How the repo is laid out, how to build and load it, and the rules the code lives under. How it works:
+[ARCHITECTURE.md](ARCHITECTURE.md). How to test: [TESTING.md](TESTING.md). Where things stand: [STATUS.md](STATUS.md).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `ClientPlugin/`, `ServerPlugin/` | thin `IPlugin` entry points for Pulsar (game client) and Magnetar (dedicated server) |
+| `Shared/MusicHost.cs` | session attach/detach, chat hooks, world snapshot, packet routing |
+| `Shared/Commands.cs` | `!jb` chat commands |
+| `Shared/Config.cs`, `ConfigFile.cs` | config fields and defaults; `MMusic.cfg` read/write |
+| `Shared/Streaming/` | `JukeboxSession` (queue, loop, seek, decode-ahead), `StreamEngine` (real-time 60 ms streamer), `StereoLinks`, `WorldSnapshot` |
+| `Shared/Media/` | `yt-dlp` search/resolve, `AudioCache`, `TrackDecoder` (ffmpeg), `MiniJson`, HTTP |
+| `Shared/Audio/` | `AudioFormat` (frame layout, gains), IMA ADPCM (`Adpcm`), block ADPCM 4/5-bit (`BlockAdpcm`) |
+| `Shared/Net/` | `ModProtocol` (every mod message layout), `LocalSink` (host playback without the mod) |
+| `Shared/Screens/` | `ScreenSync` (now-playing state, buttons, search), `CoverArt`, `LyricsFinder`, `MusicSearch` |
+| `mod/MMusicSpeaker/` | the client mod: `MusicClient.cs` (audio, spatial sound, protocol), `NowPlaying.cs` (LCD scripts, Acrux touch), `SearchView.cs` (screen search) |
+| `MMusicClient.xml`, `MMusicServer.xml` | PluginHub / MagnetarHub manifests (`SourceDirectories`: entry project + `Shared`) |
+| `tools/audio-test/` | the in-game measurement bench ([README](../tools/audio-test/README.md)) |
+| `tools/lyrics-test/` | the lyrics lookup outside the game |
+| `tools/mod-sync.sh` | copy the mod to its publish repo and compile it |
+| `docs/` | design, status, testing; `docs/history/` is a record of removed designs and old logs, not current |
+
+## Build
+
+Local paths go in `Directory.Build.props.user` (not committed; same shape as the first group in
+`Directory.Build.props`): `Bin64`, `Dedicated64` (empty = Bin64), and optionally `Pulsar` / `MagnetarData` to deploy
+each build into the loader's `Local` folder.
+
+```bash
+dotnet build MMusic.slnx
+```
+
+Linux builds `net10.0` (Interim). Add `-p:BuildNet48=true` to also build `net48` (Legacy); Windows builds both. The
+build is a compile check: the loaders don't run MSBuild (below).
+
+## Loading it
+
+- **Pulsar (client):** start Pulsar with `-sources`, **Sources → Add Development Folder**, pick this repo and
+  `MMusicClient.xml`, then tick the plugin in the profile. Or set `Pulsar` in the `.user` file to deploy the DLL.
+- **Magnetar / Quasar (server):** register this repo as a development folder with `MMusicServer.xml` and enable the
+  plugin for the instance.
+
+Both compile from source at launch: a plugin change needs a game or server restart, not a world reload.
+
+## Rules the code lives under
+
+- **Plugins compile from source with Roslyn, with the game's references only.** No NuGet packages, no unsafe code,
+  no Harmony, nothing the csproj adds. Anything a build needs lives in the `.cs` files. Both `net48` and `net10.0`
+  must compile.
+- **The mod is C# 6 against the game's mod whitelist.** `semod check` (run by `tools/mod-sync.sh`) compiles it the
+  way the game does. No native code, no reflection outside the whitelist.
+- **Protocol compatibility.** Players run whatever mod build the Workshop has, servers whatever plugin build they
+  have. A message change must keep the published mod working, or bump the protocol and keep the old path. Layouts
+  are documented in `Shared/Net/ModProtocol.cs`; keep the doc comments in step with the code.
+- **Acrux UI Toolkit** has no license: talk to it only through its message protocol, never copy its code.
+- **Lyrics sources:** we copy approaches, not code (Metrolist is GPL-3.0). Don't pose as another app's client.
+- **No loudness normalization by default** (see STATUS, "Open questions").
+
+## The mod (MMusicSpeaker)
+
+`mod/MMusicSpeaker` in this repo is the **source of truth**. The Workshop item is published from a separate git repo
+(the "publish repo", default `~/SpaceEngineers/Mods/MMusicSpeaker`), which also holds `deploy.json` and
+`modinfo.sbmi` (they carry the Workshop owner's Steam ID, so they aren't in this repo). The game loads that folder
+as the local mod copy.
+
+1. Edit the mod here.
+2. `tools/mod-sync.sh`: mirrors `Data/` to the publish repo and runs `semod check` there.
+3. Test: `tools/audio-test/game.py reload` with the local mod in the world.
+4. Release, only when the maintainer says so: commit in the publish repo, then
+   `semod publish main -C <publish repo> -y --no-tag -m "<change note>"` (Steam must be running).
+5. Players get it on their next world load. Workshop dependencies (Acrux) are set on the Workshop page; semod
+   can't set them.
+
+## Docs
+
+| Doc | Holds |
+|---|---|
+| [README.md](../README.md) | what MMusic is, setup for hosts and servers, commands, config |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | how it works now, with the measurements behind the choices |
+| [SPATIAL-SOUND.md](SPATIAL-SOUND.md) | the mod's walls, doors, corners and sound map |
+| [STATUS.md](STATUS.md) | built / seen in game / published, open items. Update it when a state changes |
+| [TESTING.md](TESTING.md) | the bench, the tools, restart vs reload, server checks |
+| [history/](history/) | removed designs and old logs, as a record |
+| [research/](research/) | investigations not built yet |
+
+Write docs in present tense, about what is true now. A dated result goes into the design doc it supports, or the
+history if it's superseded; the status of a feature goes into STATUS.md, not a new log.

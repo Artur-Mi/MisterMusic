@@ -1,0 +1,38 @@
+<Project>
+  <!-- Local paths. Override them in Directory.Build.props.user (not committed), same shape as this group. -->
+  <PropertyGroup>
+    <!-- Folder containing SpaceEngineers.exe -->
+    <Bin64></Bin64>
+    <!-- Folder containing SpaceEngineersDedicated.exe (empty = build the server plugin against Bin64) -->
+    <Dedicated64></Dedicated64>
+    <!-- Pulsar folder to deploy the client plugin into after each build (empty = no deployment),
+         e.g. $(APPDATA)\Pulsar on Windows or $(HOME)/.config/Pulsar on Linux -->
+    <Pulsar></Pulsar>
+    <!-- Magnetar config folder (holds Local, Sources, Profiles) to deploy the server plugin into (empty = no deployment) -->
+    <MagnetarData></MagnetarData>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.props.user"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.props.user')" />
+
+  <PropertyGroup>
+    <Bin64 Condition="'$(Bin64)' == '' and '$(HOME)' != ''">$(HOME)/.steam/steam/steamapps/common/SpaceEngineers/Bin64</Bin64>
+    <Bin64 Condition="'$(Bin64)' == ''">C:\Program Files (x86)\Steam\steamapps\common\SpaceEngineers\Bin64</Bin64>
+    <Dedicated64 Condition="'$(Dedicated64)' == ''">$(Bin64)</Dedicated64>
+
+    <!-- Same targets as the CometWorks templates: net48 = Pulsar/Magnetar Legacy, net10.0 = Interim (Windows and native Linux) -->
+    <!-- On Linux pass -p:BuildNet48=true to also check the Legacy build (needs no Windows Developer Pack). -->
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('Windows')) or '$(BuildNet48)' == 'true'">net48;net10.0</TargetFrameworks>
+    <TargetFramework Condition="'$(TargetFrameworks)' == ''">net10.0</TargetFramework>
+
+    <OutputType>Library</OutputType>
+    <AssemblyName>MMusic</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.1.0</Version>
+    <!-- Pulsar/Magnetar compile from source with Roslyn and never run MSBuild: keep anything a build needs in the .cs files. -->
+    <DefineConstants>$(DefineConstants);LOCAL_BUILD</DefineConstants>
+  </PropertyGroup>
+</Project>

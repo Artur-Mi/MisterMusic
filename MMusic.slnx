@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ClientPlugin/ClientPlugin.csproj" />
+  <Project Path="ServerPlugin/ServerPlugin.csproj" />
+</Solution>

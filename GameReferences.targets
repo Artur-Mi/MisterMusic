@@ -1,0 +1,43 @@
+<Project>
+  <!-- Game assemblies shared by both plugins. $(GameDir) is set by each project (Bin64 or Dedicated64).
+       Provided by the game at runtime, so never copied. -->
+  <ItemGroup>
+    <Reference Include="Sandbox.Game"><HintPath>$(GameDir)/Sandbox.Game.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Sandbox.Common"><HintPath>$(GameDir)/Sandbox.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SpaceEngineers.Game"><HintPath>$(GameDir)/SpaceEngineers.Game.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage"><HintPath>$(GameDir)/VRage.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Audio"><HintPath>$(GameDir)/VRage.Audio.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Game"><HintPath>$(GameDir)/VRage.Game.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Library"><HintPath>$(GameDir)/VRage.Library.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Math"><HintPath>$(GameDir)/VRage.Math.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="VRage.Network"><HintPath>$(GameDir)/VRage.Network.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <!-- Span<T> lives in System.Memory on .NET Framework; it is built into .NET 10. -->
+  <ItemGroup Condition="$(TargetFramework.StartsWith('net4'))">
+    <Reference Include="System.Memory"><HintPath>$(GameDir)/System.Memory.dll</HintPath><Private>false</Private></Reference>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The Shared folder is compiled into both plugins (Pulsar/Magnetar do the same via SourceDirectories). -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/**/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <!-- Copies plugin.dll, plugin.pdb and the manifest (as plugin.xml) into a loader's Local folder.
+       Set $(DeployRoot) (Pulsar or MagnetarData) and $(ManifestFile) in the project. -->
+  <Target Name="DeployPlugin" AfterTargets="Build" Condition="'$(DeployRoot)' != '' And Exists('$(DeployRoot)') And '$(TargetFramework)' != ''">
+    <PropertyGroup>
+      <Edition Condition="$(TargetFramework.StartsWith('net4'))">Legacy</Edition>
+      <Edition Condition="'$(Edition)' == '' And Exists('$(DeployRoot)/Interim')">Interim</Edition>
+      <Edition Condition="'$(Edition)' == ''">Legacy</Edition>
+      <EditionDir Condition="'$(DeployKind)' == 'Pulsar'">$(DeployRoot)/$(Edition)</EditionDir>
+      <EditionDir Condition="'$(DeployKind)' != 'Pulsar'">$(DeployRoot)</EditionDir>
+      <PluginDir>$(EditionDir)/Local/$(AssemblyName)</PluginDir>
+    </PropertyGroup>
+    <Copy SourceFiles="$(TargetPath)" DestinationFiles="$(PluginDir)/plugin.dll" />
+    <Copy Condition="Exists('$(TargetDir)$(TargetName).pdb')" SourceFiles="$(TargetDir)$(TargetName).pdb" DestinationFiles="$(PluginDir)/plugin.pdb" />
+    <Copy SourceFiles="$(ManifestFile)" DestinationFiles="$(PluginDir)/plugin.xml" />
+    <Message Importance="high" Text="Deployed $(TargetFramework) build to $(PluginDir)" />
+  </Target>
+</Project>

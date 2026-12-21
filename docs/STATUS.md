@@ -1,0 +1,58 @@
+# Status
+
+What is built, what has been seen working in game, and what is published. **Keep this file current**: update the
+row when something changes state, and move finished detail into the design docs rather than growing a log here.
+The old running log is [history/handoff-2026-12-21.md](history/handoff-2026-12-21.md).
+
+Last updated: 2026-12-21.
+
+## Releases
+
+| Part | Where it runs from | Latest |
+|---|---|---|
+| Server / client plugin | compiled from this repo's source by Magnetar / Pulsar (dev folder); no hub release yet | this repo |
+| MMusicSpeaker mod | Workshop 3858541167 | `7bdb8ba` (publish repo), 2026-12-20: loud without loss, head shadow, per-ear limiter |
+
+**Built in this repo, not published in the mod yet:** now-playing screens, lyrics, screen search, and the host
+playing through its own mod (`IsHost`). A published mod without them still plays music; screens need the new build.
+
+## Features
+
+| Feature | Built | Seen in game | Open |
+|---|---|---|---|
+| Streaming to the mod (block ADPCM 5-bit, protocol 3) | yes | yes, on a DS and the Pulsar bench | — |
+| Spatial sound: walls, doors, corners, vacuum ([SPATIAL-SOUND.md](SPATIAL-SOUND.md)) | yes | yes; closed-door fix confirmed | sloped panels in plain view (`dcc4fa2`): expect `walls=0.0`, no `(seal)` next to a slope |
+| Loud without loss: makeup gain, head shadow, per-ear limiter | yes | on the bench ([results](../tools/audio-test/README.md#results-so-far)) | a listening test; the plugin's 0.707 stereo sides ship with the plugin |
+| Voice leak fix (music went silent after ~18 stream starts); level follows the Game volume | yes | on the bench (25 starts and stops) | — |
+| Host plays through its own mod (`HostUsesMod`) | yes | yes | mod side unpublished |
+| Chat commands once per world load (handler leak fix) | yes | yes | — |
+| Now-playing screens (cover, title, progress, queue, buttons) | yes | yes, 3x3 LCD | square/wide/corner panels; jukebox's own screen across track changes |
+| Lyrics: synced lines, word timings (BetterLyrics) | yes | yes | the DS reaching music.youtube.com and lrclib.net; `HeardDelayMs` if every song runs early or late |
+| Seek, replay, loop, volume slider | yes | yes | — |
+| Screen search (YouTube Music) | yes | yes, with the screen's own keyboard | typing on the real keyboard; the input block from a DS; wheel scrolling of results |
+| Stereo pairs | yes | yes (pause/resume cycles, levels within 2 dB) | links are kept in memory only, lost on restart |
+| XAudio2 mode (Windows, Proton) | yes | not since the 8-speaker change | a listen on a real Windows client |
+| `LocalSink` (host without the mod) | yes | yes | frozen-3D flaw; passes `VolumeVoiceChat` (up to 5) as volume; could reuse the mod's panning |
+
+## To do before the next mod release
+
+1. A game restart with the current plugin, then the open checks above for screens, lyrics and search.
+2. On the Workshop page of 3858541167: Acrux UI Toolkit (3841029557) as a Required Item, if not set yet (semod
+   can't set dependencies).
+3. `tools/mod-sync.sh`, commit in the publish repo, `semod publish` (only on the maintainer's go-ahead).
+
+## Open questions and ideas
+
+- **Loudness normalization** was removed on purpose (2026-12-19: it flattened each song's dynamics). It is meant to
+  come back as an in-game option, near one gain per song (a long-window `dynaudnorm`, before the resample and the
+  limiter). Don't re-add it as always-on.
+- **Gain staging:** the goal is as loud as possible with no clipping and no quality loss; the limiter is a safety net,
+  not a loudness tool. Measure changes on the bench with `fullscale`, `pink` and real music.
+- Untested since the voice-chat days ([history/spikes.md](history/spikes.md)): seated players (cockpit, passenger
+  seat, cryo), playback under a slow simulation and high ping, YouTube from a datacenter IP (may need yt-dlp
+  cookies or a PO token), and scale (20+ players, several jukeboxes).
+- Persistent stereo links and queues; per-player rate limits and permissions; Magnetar PluginSdk commands.
+- Korean (Hangul) lyrics and chat: [research/korean-text.md](research/korean-text.md).
+- `run.py pair` and `run.py watch` haven't been run with a stereo pair.
+- `tools/audio-test/gen-samples.sh` doesn't make `lr-swap` and `tone1k-long`, which some results used.
+- Spatial sound's own list: [SPATIAL-SOUND.md, "Known limits"](SPATIAL-SOUND.md#known-limits-and-open-questions).

@@ -1,0 +1,202 @@
+{
+ "name": "MMusic test station",
+ "origin": [
+  0.0,
+  2000.0,
+  0.0
+ ],
+ "cell": 2.5,
+ "jukeboxes": {
+  "T-Hall": [
+   0.0,
+   2000.0,
+   7.5
+  ],
+  "T-PairL": [
+   25.0,
+   2000.0,
+   2.5
+  ],
+  "T-PairR": [
+   25.0,
+   2000.0,
+   15.0
+  ],
+  "T-Wall": [
+   45.0,
+   2000.0,
+   7.5
+  ],
+  "T-Heavy": [
+   12.5,
+   2000.0,
+   -7.5
+  ],
+  "T-Door": [
+   25.0,
+   2000.0,
+   27.5
+  ],
+  "T-Corner": [
+   15.0,
+   2000.0,
+   35.0
+  ]
+ },
+ "spots": {
+  "hall-2.5": {
+   "feet": [
+    2.5,
+    1998.75,
+    7.5
+   ],
+   "face": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": "T-Hall",
+   "what": "2.5 m, in plain view"
+  },
+  "hall-5": {
+   "feet": [
+    5.0,
+    1998.75,
+    7.5
+   ],
+   "face": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": "T-Hall",
+   "what": "5 m"
+  },
+  "hall-10": {
+   "feet": [
+    10.0,
+    1998.75,
+    7.5
+   ],
+   "face": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": "T-Hall",
+   "what": "10 m"
+  },
+  "hall-20": {
+   "feet": [
+    20.0,
+    1998.75,
+    7.5
+   ],
+   "face": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": "T-Hall",
+   "what": "20 m"
+  },
+  "hall-35": {
+   "feet": [
+    35.0,
+    1998.75,
+    7.5
+   ],
+   "face": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": "T-Hall",
+   "what": "35 m"
+  },
+  "pair-centre": {
+   "feet": [
+    15.0,
+    1998.75,
+    8.75
+   ],
+   "face": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": null,
+   "what": "between T-PairL (left) and T-PairR (right), facing east"
+  },
+  "wall-light": {
+   "feet": [
+    35.0,
+    1998.75,
+    7.5
+   ],
+   "face": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": "T-Wall",
+   "what": "10 m, one light armor wall"
+  },
+  "wall-heavy": {
+   "feet": [
+    12.5,
+    1998.75,
+    2.5
+   ],
+   "face": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "jukebox": "T-Heavy",
+   "what": "10 m, one heavy armor wall"
+  },
+  "door": {
+   "feet": [
+    25.0,
+    1998.75,
+    10.0
+   ],
+   "face": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "jukebox": "T-Door",
+   "what": "17.5 m, one door (closed unless opened)"
+  },
+  "corner": {
+   "feet": [
+    5.0,
+    1998.75,
+    12.5
+   ],
+   "face": [
+    0.4061384660534476,
+    0.0,
+    0.9138115486202572
+   ],
+   "jukebox": "T-Corner",
+   "what": "out of sight, round the corridor's corner"
+  },
+  "space-out": {
+   "feet": [
+    -12.5,
+    1998.75,
+    7.5
+   ],
+   "face": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "jukebox": "T-Hall",
+   "what": "outside in vacuum, 12.5 m, through the hull"
+  }
+ }
+}

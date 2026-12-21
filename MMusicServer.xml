@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<PluginData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+    <!-- The ID of the plugin, never change it -->
+    <Id>4B5E0FBF-D440-4087-B660-0AF0470B55C9</Id>
+    <RepoId>Artur-Mi/MisterMusic</RepoId>
+    <FriendlyName>MMusic (YouTube Jukebox)</FriendlyName>
+    <Author>Artur-Mi</Author>
+    <Tooltip>Stream YouTube music from jukeboxes to every player. Players need only the MMusicSpeaker mod in the world.</Tooltip>
+    <Description>Stream YouTube music from jukeboxes to every player. Players need only the MMusicSpeaker mod in the world.
+
+        Players hear it in 3D through the MMusicSpeaker Workshop mod (3858541167), which they download with the world:
+        nothing to install by hand. Now-playing LCD screens with covers, lyrics and touch search (Acrux UI Toolkit).
+        Needs yt-dlp and ffmpeg on the PATH of the machine running the plugin.
+        Chat commands: !jb search, play, playlist, pause, resume, skip, stop, replay, seek, loop, queue, vol, link, debug.
+    </Description>
+    <SourceDirectories>
+        <Directory>ServerPlugin</Directory>
+        <Directory>Shared</Directory>
+    </SourceDirectories>
+    <!-- Hidden until the first release: shows only when searched for -->
+    <Hidden>true</Hidden>
+    <Commit>TODO Git commit hash</Commit>
+</PluginData>
