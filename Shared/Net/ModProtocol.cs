@@ -29,6 +29,12 @@ namespace MMusic.Net
     ///   [15..16] sample count (UInt16), 24 kHz mono, a multiple of 48
     ///   [17..]   BlockAdpcm payload, BlockAdpcm.PayloadBytes(sampleCount, 4 or 5) bytes
     ///
+    /// Frame trailer, every version (since 2026-12-21): the 4 bytes after the payload are the engine's frame number
+    /// (UInt32), one per 60 ms on the server's real-time clock, the same for every stream in a tick. The mod places
+    /// each packet on one timeline by it, so the two sides of a stereo pair stay in step whatever the arrival jitter.
+    /// Mods from before it check only that a packet isn't too short, so they ignore it; a mod that finds no trailer
+    /// (an older server) plays packets as they come.
+    ///
     /// Hello [2], when present: feature bits. 1 = screens (the mod draws now-playing LCDs and sends Control).
     /// Older mods send 2 bytes and ignore message types they don't know, so they get no screen data.
     /// ScreensAck (server → client): [0] = 7, [1] = 1, the answer to every Hello with the screens bit. A screen that
@@ -133,11 +139,12 @@ namespace MMusic.Net
         public const int LyricsHeader = 8;
         public const int AudioHeader = 20;
         public const int BlockAudioHeader = 17;
+        public const int FrameTrailer = 4;
 
         public static byte[] AudioPacket(long entityId, byte channel, sbyte offsetDm, float maxDistance, float volume,
-                                         short predictor, byte index, byte[] adpcm, int adpcmBytes)
+                                         short predictor, byte index, byte[] adpcm, int adpcmBytes, uint frame)
         {
-            var p = new byte[AudioHeader + adpcmBytes];
+            var p = new byte[AudioHeader + adpcmBytes + FrameTrailer];
             WriteCommon(p, Version, entityId, channel, offsetDm, maxDistance, volume);
             p[15] = (byte)predictor;
             p[16] = (byte)(predictor >> 8);
@@ -146,18 +153,25 @@ namespace MMusic.Net
             p[18] = (byte)samples;
             p[19] = (byte)(samples >> 8);
             System.Buffer.BlockCopy(adpcm, 0, p, AudioHeader, adpcmBytes);
+            PutFrame(p, AudioHeader + adpcmBytes, frame);
             return p;
         }
 
         public static byte[] BlockAudioPacket(byte version, long entityId, byte channel, sbyte offsetDm, float maxDistance, float volume,
-                                              int samples, byte[] payload, int payloadBytes)
+                                              int samples, byte[] payload, int payloadBytes, uint frame)
         {
-            var p = new byte[BlockAudioHeader + payloadBytes];
+            var p = new byte[BlockAudioHeader + payloadBytes + FrameTrailer];
             WriteCommon(p, version, entityId, channel, offsetDm, maxDistance, volume);
             p[15] = (byte)samples;
             p[16] = (byte)(samples >> 8);
             System.Buffer.BlockCopy(payload, 0, p, BlockAudioHeader, payloadBytes);
+            PutFrame(p, BlockAudioHeader + payloadBytes, frame);
             return p;
+        }
+
+        private static void PutFrame(byte[] p, int at, uint frame)
+        {
+            for (int i = 0; i < 4; i++) p[at + i] = (byte)(frame >> (8 * i));
         }
 
         private static void WriteCommon(byte[] p, byte version, long entityId, byte channel, sbyte offsetDm, float maxDistance, float volume)

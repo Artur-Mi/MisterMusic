@@ -53,6 +53,7 @@ namespace MMusic.Streaming
         private readonly byte[] m_modAdpcm = new byte[AudioFormat.SamplesPerFrame / 2];
         private readonly byte[] m_modBlock = new byte[BlockAdpcm.PayloadBytes(AudioFormat.SamplesPerFrame, 5)];
         private long m_tick;
+        private long m_frame;   // the real-time frame being sent (Loop's clock): the packets' frame trailer
 
         private sealed class ModStream
         {
@@ -96,12 +97,12 @@ namespace MMusic.Streaming
             if (stream.Block != null)
             {
                 int bytes = stream.Block.Encode(m_modPcm, m_modPcm.Length, m_modBlock, 0);
-                return ModProtocol.BlockAudioPacket(stream.Protocol, entityId, channel, offsetDm, range, volume, m_modPcm.Length, m_modBlock, bytes);
+                return ModProtocol.BlockAudioPacket(stream.Protocol, entityId, channel, offsetDm, range, volume, m_modPcm.Length, m_modBlock, bytes, (uint)m_frame);
             }
             short predictor = stream.Ima.Predictor;
             byte index = stream.Ima.Index;
             stream.Ima.Encode(m_modPcm, m_modPcm.Length, m_modAdpcm, 0);
-            return ModProtocol.AudioPacket(entityId, channel, offsetDm, range, volume, predictor, index, m_modAdpcm, m_modAdpcm.Length);
+            return ModProtocol.AudioPacket(entityId, channel, offsetDm, range, volume, predictor, index, m_modAdpcm, m_modAdpcm.Length, (uint)m_frame);
         }
 
         public StreamEngine(Config config)
@@ -151,6 +152,7 @@ namespace MMusic.Streaming
                 if (nowMs - dueMs > 1000)   // Stalled (debugger, GC, hitch): resync instead of bursting
                     frame = (nowMs + m_config.LeadMs) / AudioFormat.FrameMs;
 
+                m_frame = frame;
                 try { Tick(); }
                 catch (Exception ex) { Log.Error("Engine tick failed", ex); }
                 frame++;

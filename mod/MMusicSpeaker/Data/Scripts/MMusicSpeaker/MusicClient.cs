@@ -201,6 +201,8 @@ namespace MMusicSpeaker
             if (m_openAl && any)
                 Heartbeat();
 
+            m_updateNow = Stopwatch.GetTimestamp();
+            StartTimedVoices();
             for (int ch = 0; ch < m_streams.Length; ch++)
             {
                 m_remove.Clear();
@@ -280,6 +282,7 @@ namespace MMusicSpeaker
             s.MaxDistance = p[12] | (p[13] << 8);
             s.Volume = p[14] / 255f;
             short[] frame;
+            int payloadEnd;
             if (p[1] == ImaVersion)
             {
                 short predictor = (short)(p[15] | (p[16] << 8));
@@ -288,16 +291,26 @@ namespace MMusicSpeaker
                 if (AudioHeader + samples / 2 > p.Length || index > 88)
                     return;
                 frame = Decode(p, AudioHeader, samples, predictor, index);
+                payloadEnd = AudioHeader + samples / 2;
             }
             else
             {
                 int samples = p[15] | (p[16] << 8);
-                frame = BlockDecode(p, BlockAudioHeader, samples, p[1] == Block4Version ? 4 : 5);
+                int bits = p[1] == Block4Version ? 4 : 5;
+                frame = BlockDecode(p, BlockAudioHeader, samples, bits);
                 if (frame == null)
                     return;
+                payloadEnd = BlockAudioHeader + BlockPayloadBytes(samples, bits);
             }
-            s.Pending.Enqueue(frame);
-            s.QueuedSamples += frame.Length;
+            long frameNumber = FrameNumber(p, payloadEnd);
+            if (frameNumber >= 0)
+                EnqueueTimed(s, frame, frameNumber * FrameSamples, Stopwatch.GetTimestamp());
+            else
+            {
+                s.Timed = false;   // a server without frame numbers: play packets as they come
+                s.Pending.Enqueue(frame);
+                s.QueuedSamples += frame.Length;
+            }
             s.LastData = m_tick;
             if (s.QueuedSamples > MaxQueuedSamples && s.Splice == null)
             {

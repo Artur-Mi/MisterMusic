@@ -32,6 +32,7 @@ in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spo
 | Seek, replay, loop, volume slider | yes | yes | — |
 | Screen search (YouTube Music) | yes | yes, with the screen's own keyboard | typing on the real keyboard; the input block from a DS; wheel scrolling of results |
 | Stereo pairs | yes | yes (pause/resume cycles, levels within 2 dB) | links are kept in memory only, lost on restart |
+| Stereo pairs stay in step after seeks and stalls (frame numbers on packets, one timeline in the mod) | yes | on the Pulsar bench, OpenAL ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-mmusicspeaker)) | XAudio2 mode; a DS client over the network (jitter); plugin and mod unpublished |
 | XAudio2 mode (Windows, Proton) | yes | not since the 8-speaker change | a listen on a real Windows client |
 | `LocalSink` (host without the mod) | yes | yes | frozen-3D flaw; passes `VolumeVoiceChat` (up to 5) as volume; could reuse the mod's panning |
 

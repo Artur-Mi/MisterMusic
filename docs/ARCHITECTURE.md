@@ -60,7 +60,8 @@ the published mod**, or bump the protocol and keep the old path.
 ```
 
 - **Networking runs on the game thread.** Encoding runs on the engine thread; packets are drained each tick. If
-  the simulation slows down, packets arrive in bursts, and the mod's prebuffer (3 frames) absorbs that.
+  the simulation slows down, packets arrive in bursts; the mod plays them by their frame numbers (below), so that
+  only moves the start, never the pace.
 - **Media:** `yt-dlp` and `ffmpeg` are external executables, with paths in the config. YouTube Music's own API
   (InnerTube) is called over `HttpWebRequest` for search, lyrics and pages; JSON goes through
   `Shared/Media/MiniJson.cs`.
@@ -132,9 +133,38 @@ hand.
 **Code:** `mod/MMusicSpeaker` (the mod: `MusicClient.cs`, `Audio/`, `Spatial/`), `Shared/Net/ModProtocol.cs` (message layout),
 `Shared/Audio/` (encoders), `StreamEngine.EmitModStreams`. Each (jukebox, channel) is encoded once per tick
 and the same bytes go to every mod player in range. Every packet carries the ADPCM state, so late joiners and lost
-packets need nothing special. The mod waits for 3 frames (180 ms) before it starts a stream, and stops a stream
-after 2 s without data. A single jukebox goes out as one mono channel (`ModStereoSpread = 0`, the default); a
+packets need nothing special. The mod stops a stream after 2 s without data. A single jukebox goes out as one mono channel (`ModStereoSpread = 0`, the default); a
 spread above 0 sends left and right channels that many metres to either side, for twice the bandwidth.
+
+**One timeline for all streams** (`Audio/MusicClient.Timeline.cs`): every audio packet ends with the engine's frame
+number (UInt32, one per 60 ms of the server's real-time clock, the same for every stream in a tick; older mods
+ignore the 4 bytes). The mod maps frame numbers to its own Stopwatch with one offset for all streams, set 180 ms
+after the earliest arrivals (`CushionSeconds`; moved later if a packet comes too close to its time, earlier after
+10 s of needless slack). Each stream's queue is continuous in frame positions: a missing frame (a seek, a pause, a
+lost packet) is silence in its place, and before each 20 ms chunk the mixer drops what is late or pads silence
+until the queue's head is due, so both sides of a stereo pair always submit the same position at the same time.
+Packets without a frame number (an older server) play as they come, with the old 3-frame prebuffer.
+
+The sound device needs two more rules, because the mod can't read where a voice really is:
+- A voice starts on the device's next mixing period (10.67 ms, 512 frames at 48 kHz, OpenAL under LinuxCompat).
+  So a timed stream starts only when its first sample is due (`DueToStart`), and every stream that starts in an
+  update starts in one tight loop before any mixing (`StartTimedVoices`): same timestamp, speaker by speaker
+  across the streams, each voice with 2 ms of silence. Started apart (one side's first packet an update later, or
+  one side's mixing in between), the two sides could land a period apart: with the timeline but without this rule,
+  4 of 13 fresh starts were out of step.
+- A voice that runs dry resumes with its next buffer, on the next period, and the game notices it stopped only
+  ~20 ms later (LinuxCompat polls). So with less than 16 ms of lead left at an update (`DryMarginSamples`: a stall
+  about as long as the 80 ms lead), the stream's voices are restarted as above. During a gap in the data the mixer
+  keeps the full lead of silence queued (it was one chunk, less than a frame at 20 fps).
+
+Before this (up to protocol 3 without the trailer), each stream filled gaps with silence and restarted on its own,
+so after a seek or a stall one side of a pair could play 20 or 40 ms (whole chunks), or a few ms, behind the other
+until the stream was stopped: the same music twice, a few ms apart, sounds hollow and out of tune. Measured at the
+pair's centre as a delayed copy between the ears (GCC-PHAT between the recorded channels), OpenAL, game at 20 fps
+or uncapped: with the old mod in 3 of 4 seek runs, and 20 then 40 ms in the one run with stalls (90 to 400 ms).
+Since streams start together: none in 4 seek runs (32 seeks) and 18 fresh starts. The last step, the tight start
+loop, was checked with 2 of those seek runs, 8 of the starts, and 3 runs with 39 stalls of 70 to 300 ms: none.
+The 1 kHz tone through seeks: 1000.00 Hz, residual -73 dB, as before.
 
 **Trellis encoding:** `AdpcmTrellis` (default 4) makes the encoder choose each packet's codes to keep the whole
 packet's squared error low, instead of each sample's on its own. It works like ffmpeg's `-trellis`: a pruned Viterbi
@@ -316,7 +346,8 @@ cover. JSON is read by `Shared/Media/MiniJson.cs`: Pulsar and Magnetar compile f
 references only. HTTP uses `HttpWebRequest`, which is in both net48 and net10.
 
 Timing on the client: the state's position is what the server has sent, which runs about 400 ms ahead of what is
-heard (LeadMs 300, mod prebuffer 180, submit lead 80, minus start-up). The screen picks the line at
+heard (LeadMs 300, the mod's timeline cushion 180, minus start-up; the 400 ms was
+measured with the older 3-frame prebuffer and not again since). The screen picks the line at
 `NowMs - 400 + 150` (150 ms early to read it) minus the player's own per-track fix.
 
 Word timings (added the same day, at the user's request): BetterLyrics `getLyrics?s=title&a=artist&d=seconds`
@@ -366,6 +397,8 @@ the track). On the screen, the progress bar and the volume are sliders. The mod 
 one per 150 ms); a seek is sent on release. Either shows its new value until the state catches up (or 2 s pass).
 Checked in game: `!jb seek 2:00` moved the position from 0:13 to 2:01 within 1 s; replay went back to 0:01; on the
 3x3 screen a volume drag set 63% and a tap at 59% of the bar seeked to 2:57.
+
+`!jb seek` also works on a bench sample (`!jb sample`, no duration known): ffmpeg seeks the local file. How a stereo pair stays in step through seeks: "One timeline for all streams" above.
 
 ## Search on the screen (2026-12-21)
 

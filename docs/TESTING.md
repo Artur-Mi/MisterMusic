@@ -46,6 +46,9 @@ Details, scenarios and measured results: [tools/audio-test/README.md](../tools/a
 - `/mm debug`: one line per stream every 30 ticks in the client log: level (`peak=`, `lim=`), panning, walls, route
   and door state. How to read it: [SPATIAL-SOUND.md, "Reading the debug line"](SPATIAL-SOUND.md#reading-the-debug-line).
 - `/mm mode openal`: native-Linux players (Pulsar LinuxCompat); the mod can't detect it.
+- LinuxCompat also swaps the mod's `Stopwatch` (10 MHz here, its own origin) but not SeMcp's (1 GHz). A probe that
+  compares the mod's timestamps with its own `Stopwatch` is wrong, and wrong by a few samples between streams too;
+  call the mod's own helpers by reflection (`MusicClient.Ticks(1.0)` for the frequency, `TicksToSamples`).
 - Logs: client `~/.config/SpaceEngineers/SpaceEngineers_*.log` (newest; grep `[MMusicSpeaker]` and `[MMusic]`).
   Dedicated server: the instance's log; `has the MMusicSpeaker mod (protocol N) ... <codec>` per player.
 

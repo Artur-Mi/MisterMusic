@@ -33,6 +33,13 @@ namespace MMusicSpeaker
             public long StartTimestamp;     // Stopwatch time the voices started
             public long SubmittedSamples;   // per voice since then
             public int LastData;
+            // The shared timeline (MusicClient.Timeline.cs), when the server sends frame numbers: the queue is
+            // continuous, and QueueEnd is the timeline position just after its last sample.
+            public bool Timed;
+            public long QueueEnd;
+            public bool JustStarted;        // voices started this update: the gains start from here, no ramp
+            public int Restarts;            // voices restarted after running dry (debug line)
+            public bool Silent;             // the last thing submitted was silence: the next music fades in
             // Two paths heard at once. Direct: the straight line from the jukebox, through any walls (or the hull in
             // vacuum). Bent: along the route through the ship, from the doorway or corner.
             public float DirectAir = 1f;    // loudness factor (1 clear, less through walls, 0.8 through the hull, 0 void)

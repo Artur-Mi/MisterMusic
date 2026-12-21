@@ -196,7 +196,7 @@ namespace MMusic
             WithJukebox(steamId, (jb, s) =>
             {
                 Track t = s.Playing;
-                if (t == null || t.DurationSeconds <= 0) { Reply(steamId, "Nothing playing that can seek (live streams can't)."); return; }
+                if (t == null || (t.DurationSeconds <= 0 && t.LocalPath == null)) { Reply(steamId, "Nothing playing that can seek (live streams can't)."); return; }
                 s.Seek(seconds * 1000);
                 Reply(steamId, $"At {seconds / 60}:{seconds % 60:00}.");
             });
