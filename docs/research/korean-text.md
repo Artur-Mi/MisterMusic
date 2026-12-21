@@ -138,7 +138,7 @@ the mod, and that world has no audio either.
 ### Lyrics LCD on top of it
 
 - The data path already exists: the plugin and mod talk over a secure channel
-  (`mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/MusicClient.cs:1310`). Send the song's LRC (line
+  (`RegisterSecureMessageHandler` in the mod's `MusicClient.cs`). Send the song's LRC (line
   timestamps) once per track. The mod picks the line from its own playback clock, so no per-line network
   traffic is needed.
 - Draw it **on each client**. A text surface script (`IMyTextSurfaceScript`, whitelisted) runs locally on

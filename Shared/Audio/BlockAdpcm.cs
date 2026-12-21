@@ -19,7 +19,7 @@ namespace MMusic.Audio
     ///            30 bytes at 5 bits.
     /// The encoder computes set 3 from the whole packet and sets 4..7 from its quarters, then picks for every block
     /// the set and scale with the least squared error, decoding as it goes so it tracks the decoder exactly.
-    /// The mod carries its own copy of the decoder (mod/MMusicSpeaker/.../MusicClient.cs): keep them in step.
+    /// The mod carries its own copy of the decoder (mod/MMusicSpeaker/.../Audio/MusicClient.Codecs.cs): keep them in step.
     /// </summary>
     public static class BlockAdpcm
     {

@@ -16,7 +16,10 @@ How the repo is laid out, how to build and load it, and the rules the code lives
 | `Shared/Audio/` | `AudioFormat` (frame layout, gains), IMA ADPCM (`Adpcm`), block ADPCM 4/5-bit (`BlockAdpcm`) |
 | `Shared/Net/` | `ModProtocol` (every mod message layout), `LocalSink` (host playback without the mod) |
 | `Shared/Screens/` | `ScreenSync` (now-playing state, buttons, search), `CoverArt`, `LyricsFinder`, `MusicSearch` |
-| `mod/MMusicSpeaker/` | the client mod: `MusicClient.cs` (audio, spatial sound, protocol), `NowPlaying.cs` (LCD scripts, Acrux touch), `SearchView.cs` (screen search) |
+| `mod/MMusicSpeaker/.../MMusicSpeaker/` | the client mod, partial classes by concern. `MusicClient.cs`: session, messages, update loop |
+| `.../Audio/` | `MusicClient.Stream` (one stream's state), `.Mixer` (chunks, low-pass, limiter), `.Panning` (virtual speakers, ears, fall-off), `.Codecs` (ADPCM decoders) |
+| `.../Spatial/` | `MusicClient.Vacuum`, `.Walls` (ray, doors, sealed faces), `.Route` (corners, breadcrumbs), `.SoundMap` (distance field) |
+| `.../Screens/` | `ScreenData`, `Screens` (+ `.Covers`, `.Acrux`, `.Lyrics`: what the server sends), `NowPlayingScript` (+ `.Pointer`, `.Lyrics`, `.Drawing`: the LCD scripts), `SearchView` |
 | `MMusicClient.xml`, `MMusicServer.xml` | PluginHub / MagnetarHub manifests (`SourceDirectories`: entry project + `Shared`) |
 | `tools/audio-test/` | the in-game measurement bench ([README](../tools/audio-test/README.md)) |
 | `tools/lyrics-test/` | the lyrics lookup outside the game |
@@ -51,7 +54,11 @@ Both compile from source at launch: a plugin change needs a game or server resta
   no Harmony, nothing the csproj adds. Anything a build needs lives in the `.cs` files. Both `net48` and `net10.0`
   must compile.
 - **The mod is C# 6 against the game's mod whitelist.** `semod check` (run by `tools/mod-sync.sh`) compiles it the
-  way the game does. No native code, no reflection outside the whitelist.
+  way the game does. No native code, no reflection outside the whitelist. Every `.cs` under
+  `Data/Scripts/MMusicSpeaker/`, subfolders included, is one assembly.
+- **Partial classes:** `MusicClient`, `Screens` and `NowPlayingScript` are split over several files. Static field
+  initializers in different files run in no defined order, so a static field's initializer must not read another
+  static field (constants and static methods are fine). New code goes in the file of its concern.
 - **Protocol compatibility.** Players run whatever mod build the Workshop has, servers whatever plugin build they
   have. A message change must keep the published mod working, or bump the protocol and keep the old path. Layouts
   are documented in `Shared/Net/ModProtocol.cs`; keep the doc comments in step with the code.

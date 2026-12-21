@@ -7,7 +7,8 @@ How the music gets to the client at all (server plugin, ADPCM, virtual speakers,
 in [ARCHITECTURE.md](ARCHITECTURE.md), "Client mod". What changed build by build, and why, is in
 [history/spatial-sound.md](history/spatial-sound.md).
 
-All code is in `mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/MusicClient.cs`.
+The code is in `mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/`: `Spatial/` (vacuum, walls, route, sound map) and
+`Audio/MusicClient.Panning.cs` (speakers and fall-off), all parts of the `MusicClient` class.
 
 ## The idea in one paragraph
 
