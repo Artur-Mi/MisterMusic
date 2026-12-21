@@ -3,8 +3,8 @@
 Drive the game itself for the test bench, so plugin and mod changes can be tried without anyone at the keyboard.
 
   status    In a world? Which one, is the MMusic plugin attached, has the host's mod said hello.
-  reload    Save, back to the main menu, load the same world again: picks up mod changes (copy MusicClient.cs to
-            the local mod first) and MMusic.cfg is NOT re-read (that needs restart).
+  reload    Save, back to the main menu, load the same world again: picks up mod changes (run tools/mod-sync.sh
+            first) and MMusic.cfg is NOT re-read (that needs restart).
   restart   Save, quit the game, start it the way the panel launcher does, load the same world: picks up plugin
             changes (Pulsar compiles at launch) and MMusic.cfg.
   mute      Route only the game's audio to a silent output (the recorder still hears it). restart does this again.

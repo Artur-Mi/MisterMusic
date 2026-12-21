@@ -129,7 +129,7 @@ hand.
 3. The mod decodes the data and plays it from the jukebox, through live-panned virtual speakers (below).
 4. Players without the mod hear nothing. The server tells them once in chat when they're near a playing jukebox.
 
-**Code:** `mod/MMusicSpeaker` (the mod, `MusicClient.cs`), `Shared/Net/ModProtocol.cs` (message layout),
+**Code:** `mod/MMusicSpeaker` (the mod: `MusicClient.cs`, `Audio/`, `Spatial/`), `Shared/Net/ModProtocol.cs` (message layout),
 `Shared/Audio/` (encoders), `StreamEngine.EmitModStreams`. Each (jukebox, channel) is encoded once per tick
 and the same bytes go to every mod player in range. Every packet carries the ADPCM state, so late joiners and lost
 packets need nothing special. The mod waits for 3 frames (180 ms) before it starts a stream, and stops a stream
@@ -257,7 +257,7 @@ Known limits:
 
 ## Now-playing screens (2026-12-21)
 
-**What:** an LCD script in the mod, "MMusic: Now playing" (`mod/.../NowPlaying.cs`), showing the nearest jukebox's
+**What:** an LCD script in the mod, "MMusic: Now playing" (`mod/.../Screens/NowPlayingScript.cs`), showing the nearest jukebox's
 cover, title, artist, requester, progress, volume and the next 8 queue entries, with buttons. Server side:
 `Shared/Screens/ScreenSync.cs` (state, covers, buttons) and `CoverArt.cs` (ffmpeg). Messages: `ModProtocol`
 NowPlaying (3), Art (4), Control (5); the mod's Hello gains a feature byte ([2] = 1, screens). Older mods send no
@@ -331,7 +331,7 @@ don't pose as it. On the wire, word times follow all the lines (flag 2), as (cha
 per word. Seen in game on "Let Down": "motorways" lit between
 23.8 and 24.8 s, sung at 24.4.
 
-Drawing (NowPlaying.cs, DrawSyncedLyrics): the line at the centre is a fraction that eases from the last line to
+Drawing (`Screens/NowPlayingScript.Lyrics.cs`, DrawSyncedLyrics): the line at the centre is a fraction that eases from the last line to
 the new one over 350 ms. Each line's size and brightness follow its distance from the centre, and lines fade out at
 the panel's edges. LCD scripts run at most 6 times a second (ScriptUpdate.Update10), so the mod's own tick redraws
 screens showing timed lyrics of a playing song every other tick, if the camera is within 40 m. With word times,

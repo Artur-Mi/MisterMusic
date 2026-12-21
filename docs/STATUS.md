@@ -13,8 +13,9 @@ Last updated: 2026-12-21.
 | Server / client plugin | compiled from this repo's source by Magnetar / Pulsar (dev folder); no hub release yet | this repo |
 | MMusicSpeaker mod | Workshop 3858541167 | `7bdb8ba` (publish repo), 2026-12-20: loud without loss, head shadow, per-ear limiter |
 
-**Built in this repo, not published in the mod yet:** now-playing screens, lyrics, screen search, and the host
-playing through its own mod (`IsHost`). A published mod without them still plays music; screens need the new build.
+**Built in this repo, not published in the mod yet:** now-playing screens, lyrics, screen search, the host
+playing through its own mod (`IsHost`), and the mod's split into files by concern (2026-12-21: a pure move, checked
+in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). A published mod without them still plays music; screens need the new build.
 
 ## Features
 
