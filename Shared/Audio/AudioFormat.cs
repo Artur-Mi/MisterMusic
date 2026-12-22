@@ -9,8 +9,9 @@ namespace MMusic.Audio
     }
 
     /// <summary>
-    /// The one format the whole pipeline uses: 24 kHz mono 16-bit, the only format the game's buffered 3D sound
-    /// path plays (MyXAudio2.GetSound(emitter, dimension)), which both the client mod and LocalSink use.
+    /// The pipeline's PCM: 24 kHz mono 16-bit, the only format the game's buffered 3D sound path plays by itself
+    /// (MyXAudio2.GetSound(emitter, dimension)), which both the client mod and LocalSink use. Opus runs beside it at
+    /// 48 kHz (MediaFrame), for players whose own plugin can decode it.
     /// </summary>
     public static class AudioFormat
     {
@@ -19,6 +20,9 @@ namespace MMusic.Audio
         public const int FrameMs = 60;                                   // One network message per channel per 60 ms
         public const int SamplesPerFrame = SampleRate / 1000 * FrameMs;  // 1440
         public const int BytesPerFrame = SamplesPerFrame * 2;            // 2880 (s16le)
+
+        public const int OpusRate = 48000;
+        public const int OpusSamplesPerFrame = OpusRate / 1000 * FrameMs;   // 2880
 
         // Tracks are decoded as interleaved stereo (L R L R ...) so a linked jukebox pair can play
         // left and right. A single jukebox plays the mono downmix.

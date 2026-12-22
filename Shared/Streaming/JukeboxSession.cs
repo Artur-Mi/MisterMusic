@@ -41,6 +41,8 @@ namespace MMusic.Streaming
         private volatile Track m_last;   // the last track heard, for a replay after the queue ran out
         private bool m_requeueOnCut;     // the play being cut goes to the back of the queue (loop all)
         private long m_playedFrames;
+        private uint m_index;            // engine thread: frames taken since the session began (MediaFrame.Index)
+        private volatile string m_opusSource = "";
         private volatile bool m_paused;
         private volatile LoopMode m_loop;
         private int m_version;
@@ -50,6 +52,9 @@ namespace MMusic.Streaming
 
         /// <summary>The track whose frames the engine is sending now, the one listeners hear. Null when silent.</summary>
         public Track Playing => m_playing?.Track;
+
+        /// <summary>How the last track decoded gets its Opus side ("!jb debug").</summary>
+        public string OpusSource => m_opusSource;
 
         /// <summary>Whether the queue (All) or the track heard (One) plays again when it ends.</summary>
         public LoopMode Loop
@@ -73,7 +78,7 @@ namespace MMusic.Streaming
 
         private sealed class DecodedFrame
         {
-            public short[] Pcm;
+            public MediaFrame Media;
             public Play Play;
         }
 
@@ -216,10 +221,10 @@ namespace MMusic.Streaming
         }
 
         /// <summary>
-        /// Non-blocking, one interleaved stereo frame. False while buffering, paused or idle: the engine treats that as
+        /// Non-blocking, the next 60 ms. False while buffering, paused or idle: the engine treats that as
         /// silence. Engine thread only: it also keeps Playing and PlayedFrames, so they follow what is heard.
         /// </summary>
-        public bool TryTakeFrame(out short[] frame)
+        public bool TryTakeFrame(out MediaFrame frame)
         {
             frame = null;
             if (m_paused)
@@ -241,17 +246,18 @@ namespace MMusic.Streaming
                 Interlocked.Increment(ref m_version);
             }
             Interlocked.Increment(ref m_playedFrames);
-            frame = f.Pcm;
+            frame = f.Media;
+            frame.Index = m_index++;
             return true;
         }
 
         private void WorkerLoop()
         {
-            var frame = new short[AudioFormat.StereoSamplesPerFrame];
             while (!m_disposed)
             {
                 Play play;
                 Track track;
+                TrackDecoder decoder;
                 CancellationToken ct;
                 lock (m_lock)
                 {
@@ -272,7 +278,7 @@ namespace MMusic.Streaming
                     ct = m_trackCts.Token;
                     try
                     {
-                        m_decoder = new TrackDecoder(m_config, track, play.StartMs);
+                        m_decoder = decoder = new TrackDecoder(m_config, track, play.StartMs);
                     }
                     catch (Exception ex)
                     {
@@ -288,9 +294,11 @@ namespace MMusic.Streaming
                 int frames = 0;
                 try
                 {
-                    while (!ct.IsCancellationRequested && m_decoder.ReadFrame(frame))
+                    decoder.Open();
+                    m_opusSource = decoder.OpusSource;
+                    while (!ct.IsCancellationRequested && decoder.ReadFrame(out MediaFrame media))
                     {
-                        m_frames.Add(new DecodedFrame { Pcm = (short[])frame.Clone(), Play = play }, ct);   // blocks while the buffer is full = real-time pacing
+                        m_frames.Add(new DecodedFrame { Media = media, Play = play }, ct);   // blocks while the buffer is full = real-time pacing
                         frames++;
                     }
                     ended = !ct.IsCancellationRequested;

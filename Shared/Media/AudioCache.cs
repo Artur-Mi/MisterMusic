@@ -19,6 +19,7 @@ namespace MMusic.Media
     public static class AudioCache
     {
         private const int MaxFiles = 12;
+        private const int HeadBytes = 4096;   // WebM and Ogg say what they hold within the first few hundred bytes
 
         public sealed class Entry
         {
@@ -66,6 +67,40 @@ namespace MMusic.Media
                 Evict();
                 return e;
             }
+        }
+
+        /// <summary>
+        /// Whether this track's audio is Opus we can send on untouched. Its first bytes tell; for a download that has
+        /// just begun this waits for them (yt-dlp takes some seconds). Blocks.
+        /// </summary>
+        public static bool IsOpus(Entry e, CancellationToken ct)
+        {
+            while (!e.Complete && !e.Failed && Length(e.Path) < HeadBytes)
+            {
+                ct.ThrowIfCancellationRequested();
+                Thread.Sleep(30);
+            }
+            return IsOpusFile(e.Path);
+        }
+
+        public static bool IsOpusFile(string path)
+        {
+            try
+            {
+                using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var head = new byte[HeadBytes];
+                    int got = 0, n;
+                    while (got < head.Length && (n = f.Read(head, got, head.Length - got)) > 0) got += n;
+                    return OggOpusReader.CanPassThrough(head, got);
+                }
+            }
+            catch (IOException) { return false; }
+        }
+
+        private static long Length(string path)
+        {
+            try { return new FileInfo(path).Length; } catch (IOException) { return 0; }
         }
 
         public static void Release(Entry e)

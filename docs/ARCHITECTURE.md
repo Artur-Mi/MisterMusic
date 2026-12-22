@@ -10,7 +10,7 @@ round corners has its own doc: [SPATIAL-SOUND.md](SPATIAL-SOUND.md).
 | Part | Runs on | Code |
 |---|---|---|
 | Server plugin | the dedicated server (Magnetar) | `ServerPlugin/Plugin.cs`, a thin `IPlugin` around `Shared/` |
-| Client plugin | the game of a player who **is** the server (Pulsar: hosting a lobby, or offline) | `ClientPlugin/Plugin.cs`, the same `Shared/`. Idle when joined to someone else's server |
+| Client plugin | the game of a player who **is** the server (Pulsar: hosting a lobby, or offline) | `ClientPlugin/Plugin.cs`, the same `Shared/`, idle when joined to someone else's server. On any server it also decodes Opus for the mod in the same game (`OpusService.cs`, [below](#opus-for-players-with-the-plugin)) |
 | MMusicSpeaker mod | every player's game (Workshop 3858541167, downloaded with the world) | `mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/` |
 | Acrux UI Toolkit | every player's game (Workshop 3841029557, a required item of the mod) | not ours: gives the mod's LCD scripts touch input |
 
@@ -20,7 +20,7 @@ message layouts are documented at the top of `Shared/Net/ModProtocol.cs`:
 
 | Id | Message | Direction |
 |---|---|---|
-| 1 | Hello: the mod's protocol version | mod → server |
+| 1 | Hello: the mod's protocol version, and whether it takes Opus. Sent again when that changes | mod → server |
 | 2 | Audio: one 60 ms frame of one (jukebox, channel), ADPCM | server → mod |
 | 3 | NowPlaying: a session's track, position, queue, flags | server → mod |
 | 4 | Art: a cover or thumbnail, RGB565, in 4 KB chunks | server → mod |
@@ -32,8 +32,9 @@ message layouts are documented at the top of `Shared/Net/ModProtocol.cs`:
 | 10 | Enqueue: queue or play a result, or a whole page | mod → server |
 | 11 | InputBlock: the player is typing on a screen | mod → server |
 | 12 | Notice: a short line for the screen | server → mod |
+| 13 | OpusAudio: 60 ms of one session's Opus packets, and the speakers that play them | server → mod |
 
-**One version, no fallback.** Plugin and mod must have the same protocol `Version` (4), said in Hello and HelloAck.
+**One version, no fallback.** Plugin and mod must have the same protocol `Version` (5), said in Hello and HelloAck.
 Any change to a message layout raises it in both. On a mismatch the server sends that player nothing but a chat line
 saying which side to update, and the mod's screens say the versions differ. Until 2026-12-21 the server negotiated a
 codec per player (IMA, 4-bit and 5-bit block ADPCM) to keep older mods working; that went before the first public
@@ -48,12 +49,14 @@ release, so there is one path to test ([history/ima-adpcm.md](history/ima-adpcm.
                          JukeboxSession (one per jukebox, or per stereo pair)
                            queue, loop, seek; TrackDecoder:
                            yt-dlp → AudioCache temp file → ffmpeg (soxr, alimiter) → s16le 24 kHz stereo
+                                                            └► the source's Opus packets, or an Opus encode
                            decode-ahead thread → bounded queue of 60 ms frames
                                      │
  game thread (MusicHost.Update)      ▼
    every 10 ticks: WorldSnapshot ─► StreamEngine thread (real-time clock, 60 ms frames, LeadMs ahead)
    (players with the mod,             per (jukebox, channel): encode once (Shared/Audio)
     jukebox pos/range/volume)         → the same packet to every mod player in range
+                                     per session: the Opus packets, to those whose own plugin decodes them
    every tick: drain outbound ◄────── outbound queue
      remote player → MyAPIGateway.Multiplayer.SendMessageTo(47213, ..., reliable)
      Pulsar host   → MyAPIGateway.Utilities.SendModMessage(LocalAudioId): its own mod, in process
@@ -124,7 +127,8 @@ hand.
 - **Receive data:** `MyAPIGateway.Multiplayer.RegisterSecureMessageHandler` and `SendMessageTo`. The server plugin
   sends with the same API.
 - **Limit:** that buffer path is fixed at 24 kHz, 16-bit, mono per emitter (`MyXAudio2.GetSound`). Stereo means
-  two emitters. There's no whitelisted way to play 44.1 kHz or a stereo buffer.
+  two emitters. There's no whitelisted way to play 44.1 kHz or a stereo buffer. (The player's own plugin can give
+  the mod 48 kHz voices: [below](#opus-for-players-with-the-plugin).)
 
 **Flow:**
 1. The mod loads and sends the server a hello message, so the server knows that player has it.
@@ -174,7 +178,7 @@ With both: 0 of 1400. Measured by reading each source's `SAMPLE_OFFSET` through 
 own start code, against what the stream submitted. XAudio2 starts don't wait, so only the first fix applies there.
 The 1 kHz tone through seeks: 1000.00 Hz, residual -73 dB, as before.
 
-**Audio before ADPCM** (`TrackDecoder.Filters`): `aresample=24000:resampler=soxr:precision=28` →
+**Audio before an encoder** (`TrackDecoder.Filters`; for ADPCM at 24 kHz, for an Opus encode the same at 48 kHz): `aresample=24000:resampler=soxr:precision=28` →
 `alimiter=limit=0.95:level=false`. No loudness normalisation for now (removed 2026-12-19): tracks play at their own
 level. It used `dynaudnorm=f=250:g=15`, which evened out loud and quiet tracks but also flattened each song's own
 dynamics over about 4 s. An in-game option is planned; a long window (`g=101` or more) would be closer to one gain
@@ -261,17 +265,84 @@ one audio quantum (~10 ms), which sounds like a slight echo between two speakers
 
 Known limits:
 - The whitelist was checked by reading it; the game's own checker only runs when a client loads the mod.
-- About 130 kbps per channel per player: ~260 kbps for a single jukebox in stereo.
+- ADPCM takes about 130 kbps per channel per player: ~260 kbps for a stereo pair. Opus: below.
 
-**Codec:** mods can't load native code, so the client side has to decode in plain C#.
+**Codec:** mods can't load native code, so for a player with only the mod the client side has to decode in plain C#.
 
 | Option | Bitrate per channel | Quality | Work |
 |---|---|---|---|
 | Raw PCM | 384 kbps | Exact | None. Too heavy for internet players |
 | IMA ADPCM (4-bit), removed | 96 kbps | Some hiss (26 dB SNR on a test signal, about 0.7 dB better with the default trellis), fine for music in game | Small: about 100 lines on each side |
 | Block ADPCM with per-packet predictors, 4-bit, removed | 105 kbps | About 4 dB cleaner than IMA + trellis on real music | Small: about 200 lines in the plugin, 50 in the mod |
-| Block ADPCM, 5-bit, **chosen** | 129 kbps | About 10 dB cleaner than IMA + trellis on real music | Same code, wider codes |
+| Block ADPCM, 5-bit, **chosen** for players with only the mod | 129 kbps | About 10 dB cleaner than IMA + trellis on real music | Same code, wider codes |
 | Opus via Concentus (managed C# port of libopus) | 64–128 kbps | Best | Large: thousands of lines in the mod, compiled by every client on load. Unknown whether it passes the whitelist |
+| Opus, decoded by the player's own plugin, **chosen** for players who have it | the source's own (YouTube: 130 to 145 kbps for both channels), else 96 kbps | The source's own, 48 kHz | Medium: below |
+
+### Opus for players with the plugin
+
+A player whose own game runs the MMusic client plugin gets Opus at 48 kHz instead of ADPCM at 24 kHz, on any server
+with MMusic. Everyone else on that server gets ADPCM at the same time. Bandwidth, message headers included:
+
+| | Opus | ADPCM |
+|---|---|---|
+| Stereo pair, a YouTube song passed through | 170 kbps (one message per frame, both channels) | 260 kbps |
+| Single jukebox, a 96 kbps encode of pink noise | 69 kbps | 130 kbps |
+
+A single jukebox playing a YouTube song costs about what the pair does, since the packets are stereo and go out
+whole: more than the 130 kbps of mono ADPCM.
+
+**Who decodes.** The mod does everything it does for ADPCM: it says hello, receives, keeps time, pans, muffles and
+limits. The plugin in the same game offers it the two things a mod can't do (`ClientPlugin/OpusService.cs`, over
+`SendModMessage`): decoding, and voices at 48 kHz. With the offer, the mod's Hello says it takes Opus. If either
+fails, the plugin takes the offer back and the mod says hello again without it, so the music goes on in ADPCM.
+
+- **Decoder:** the libopus that the game has for voice chat, by P/Invoke with arrays (no `unsafe`): `opus.dll` beside the
+  game, `libopus.so.0` on native Linux, which LinuxCompat needs too. The game's own `OpusDecoder` class can't do
+  stereo: it sizes its buffer for one channel. The server needs no library, ffmpeg does its encoding.
+- **48 kHz voices:** the game makes buffered voices at 24 kHz only (`MyXAudio2.GetSound`), but the rate can be changed
+  before the first buffer. LinuxCompat's OpenAL voice: `FrequencyRatio = 2`. Fed 48 kHz samples, it plays 1, 9, 15 and
+  19 kHz tones at one level, with anything else under -109 dB. XAudio2: `SourceSampleRate`, because the game
+  creates these voices with a maximum ratio of 1.
+- **Headroom:** lossy codecs overshoot loud masters, and nothing may be done to packets that pass through. The decoder's
+  output is at half level in 16 bits and the mod doubles it in its gains, where the per-ear limiter sees it. A source
+  decoding to 1.6 times full scale played its peaks at the same gain as the rest (within 0.2 dB), none cut.
+
+**Pass-through** (`TrackDecoder`, `OggOpusReader`). YouTube's best audio is Opus (WebM, 48 kHz stereo, 20 ms packets,
+130 to 145 kbps). One ffmpeg makes both outputs from one input, so they stay together through seeks: PCM for ADPCM on
+stdout, and Ogg with the untouched packets (`-c:a copy`) on stderr. Compared packet for packet, they are the ones
+in the download. `-copypriorss 0` is needed for a seek. The source's first bytes say whether it can pass (`CanPassThrough`:
+Opus, at most stereo, no gain). Anything else is encoded with libopus at `OpusKbps` (default 96): a video without
+Opus, a test sample, a live stream. If the server's ffmpeg has no libopus, those play as ADPCM for everyone.
+Another kind of source needs only a branch in `TrackDecoder.Open`: what ffmpeg reads, and whether it may pass through.
+
+What the server did to the sound before happens in the mod for these players: the mono mix of a single jukebox, the left and
+right of a pair (one decoder, so both sides come from the same samples).
+
+**Time.** An OpusAudio message has the engine's frame number like any audio packet, and where its first packet starts
+relative to that frame, since the packets needn't line up with the 60 ms frames. Position and timeline are the same as for
+ADPCM, at twice the samples. A session index shows a listener that it missed something.
+- A play or seek starts with 100 ms of packets from before it, decoded and not played, so its first sound is already right.
+- A decoder that joins mid-track (a player arriving, a codec switch, lost messages) needs about 80 ms to settle: it
+  plays them silent, then fades in over 5 ms.
+- alimiter holds the PCM back by its 5 ms look-ahead. Opus that passes through skips it, so its packets are placed
+  5 ms later. Between the two codecs that leaves 0.5 ms on a passed-through song and 0.02 ms on an encoded one.
+
+**Switching live:** `/mm codec` toggles, `/mm codec opus` and `/mm codec adpcm` choose, for the player who types it, until the
+world is left. The mod sends a new Hello and the server changes that player's stream on its next frame. The music keeps
+its place; going to ADPCM has no gap, going to Opus the 70 to 90 ms above. `Opus = false` in the player's own
+`MMusic.cfg` makes ADPCM the default.
+
+**Measured** (2026-12-21, Pulsar bench, native Linux, OpenAL, the host through its own mod):
+- Pair starts out of step: 0 of 200 on Opus, 0 of 100 on ADPCM. The pair also stayed in step through stalls of 150 to
+  400 ms, seeks, and 8 codec switches in a row.
+- 1 kHz tone through the whole chain: THD+N -42.4 dB (Opus encode at 96 kbps), -41.5 dB (ADPCM).
+- Recordings match the source file (correlation 0.9998), and pause and resume lose nothing.
+- Four listeners on one engine in the running game, two of each codec, one arriving late and one switching twice: each
+  got its own codec, and the late one's samples equal the other's once it settled.
+- Garbage from the game thread: 3.9 MB/s on Opus against 2.3 on ADPCM.
+- Pink noise in plain view, behind a heavy wall and round a corner: both codecs within 0.5 dB in every octave band to 8 kHz.
+
+What was not measured is in [STATUS.md](STATUS.md#features).
 
 ## Now-playing screens (2026-12-21)
 

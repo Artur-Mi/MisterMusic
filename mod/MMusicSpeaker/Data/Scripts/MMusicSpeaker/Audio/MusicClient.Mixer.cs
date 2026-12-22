@@ -53,7 +53,7 @@ namespace MMusicSpeaker
                 float x = chunk[i];
                 for (int k = 0; k < LowpassStages; k++)
                 {
-                    st[k] += LowpassAlpha * (x - st[k]);
+                    st[k] += s.LowpassAlpha * (x - st[k]);
                     x = st[k];
                 }
                 bass[i] = (short)x;   // a one-pole cascade never overshoots: stays inside 16 bits
@@ -236,7 +236,7 @@ namespace MMusicSpeaker
                 double degBent = System.Math.Atan2(Vector3D.Dot(vb, view.Right), Vector3D.Dot(vb, view.Forward)) * 180 / System.Math.PI;
                 var sb = new System.Text.StringBuilder();
                 var named = s.Entity as Sandbox.ModAPI.Ingame.IMyTerminalBlock;
-                sb.Append('[').Append(named != null ? named.CustomName : s.Entity.DisplayName).Append(" ch").Append(s.Channel).Append("] ");
+                sb.Append('[').Append(named != null ? named.CustomName : s.Entity.DisplayName).Append(" ch").Append(s.Channel).Append(s.Rate == OpusRate ? " opus" : " adpcm").Append("] ");
                 sb.Append(m_openAl ? "AL " : "XA ").Append(((int)distance).ToString()).Append("m ")
                   .Append(m_envVoid ? "void " : "air ").Append("walls=").Append(s.Walls.ToString("0.0"))
                   .Append(" ray=").Append(s.RayInfo)
@@ -262,7 +262,7 @@ namespace MMusicSpeaker
             // into the samples here, ramped like the pan gains: a buffered voice takes its volume only once, when it is
             // created (MyXAudio2.GetSound). The live value (MyAudio, which "mute when not in focus" also sets) is
             // prohibited to mods, so this is the saved setting: it follows the slider once the options are applied.
-            float level = s.Volume * MathHelper.Clamp(MyAPIGateway.Session.Config.GameVolume, 0f, 1f);
+            float level = s.Gain * s.Volume * MathHelper.Clamp(MyAPIGateway.Session.Config.GameVolume, 0f, 1f);
 
             // The speakers move with the camera, so give them its velocity: no Doppler shift gets frozen in.
             Vector3 velocity = (Vector3)((camPos - cam.PreviousPosition) * 60.0);
@@ -278,7 +278,7 @@ namespace MMusicSpeaker
             if (s.JustStarted)
             {
                 s.JustStarted = false;
-                s.Splice = new short[SpliceSamples];   // from silence: a 5 ms fade-in (after a run-dry it started with a click)
+                s.Splice = new short[SpliceSamples * s.Scale];   // from silence: a 5 ms fade-in (after a run-dry it started with a click)
                 System.Array.Copy(s.EarL, s.LastEarL, Turns);
                 System.Array.Copy(s.EarR, s.LastEarR, Turns);
                 s.HasLastEar = true;
@@ -289,22 +289,23 @@ namespace MMusicSpeaker
                 }
             }
 
-            long played = (Stopwatch.GetTimestamp() - s.StartTimestamp) * SampleRate / Stopwatch.Frequency;
+            long played = TicksToSamples(Stopwatch.GetTimestamp() - s.StartTimestamp, s.Rate);
+            int lead = LeadSamples * s.Scale;
             bool first = true;
-            while (s.SubmittedSamples - played < LeadSamples && s.QueuedSamples > 0)
+            while (s.SubmittedSamples - played < lead && s.QueuedSamples > 0)
             {
                 if (!AlignToTimeline(s, n))
                     continue;
                 if (s.Silent)
                 {
-                    if (s.Splice == null) s.Splice = new short[SpliceSamples];   // out of silence: a 5 ms fade-in
+                    if (s.Splice == null) s.Splice = new short[SpliceSamples * s.Scale];   // out of silence: a 5 ms fade-in
                     s.Silent = false;
                 }
-                int count = System.Math.Min(ChunkSamples, s.QueuedSamples);
+                int count = System.Math.Min(ChunkSamples * s.Scale, s.QueuedSamples);
                 short[] chunk = TakeSamples(s, count);
                 if (s.Splice != null)
                 {
-                    int m = System.Math.Min(count, SpliceSamples);
+                    int m = System.Math.Min(count, s.Splice.Length);
                     for (int i = 0; i < m; i++)
                     {
                         float w = (i + 0.5f) / m;
@@ -331,7 +332,7 @@ namespace MMusicSpeaker
                 // Turning down: a 3 ms fade at the start of the chunk, so it's there before most of the peak. Turning up:
                 // spread over the whole chunk.
                 float lim0 = s.LastLimit;
-                int limFade = limit < lim0 ? System.Math.Min(LimiterAttackSamples, count) : count;
+                int limFade = limit < lim0 ? System.Math.Min(LimiterAttackSamples * s.Scale, count) : count;
                 s.LastLimit = limit;
                 float vol0 = first && s.LastLevel >= 0 ? s.LastLevel : level, vol1 = level;
                 s.LastLevel = level;
@@ -355,12 +356,15 @@ namespace MMusicSpeaker
             // A gap in the data (network, server hitch): silence instead of letting the voices run dry, so they stay
             // the same voices (see Stop). The stream is stopped, and its voices freed, after IdleTicks without data.
             // As far ahead as music: data comes in earlier than that (CushionSeconds), so none of it is lost to silence.
-            while (s.SubmittedSamples - played < LeadSamples && s.QueuedSamples == 0)
+            while (s.SubmittedSamples - played < lead && s.QueuedSamples == 0)
             {
                 for (int i = 0; i < n; i++)
-                    s.Speakers[i].PlaySound(SilentChunk, 1f, VoiceMaxDistance);
-                s.SubmittedSamples += ChunkSamples;
+                    s.Speakers[i].PlaySound(s.Scale == 1 ? SilentChunk : SilentChunk48, 1f, VoiceMaxDistance);
+                s.SubmittedSamples += ChunkSamples * s.Scale;
                 s.Silent = true;
+                // Silent streams take no room in the shared limiter (after a codec change the old one still counted).
+                System.Array.Clear(s.PeakL, 0, Turns);
+                System.Array.Clear(s.PeakR, 0, Turns);
             }
         }
 

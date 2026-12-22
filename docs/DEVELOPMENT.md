@@ -8,16 +8,17 @@ How the repo is laid out, how to build and load it, and the rules the code lives
 | Path | What |
 |---|---|
 | `ClientPlugin/`, `ServerPlugin/` | thin `IPlugin` entry points for Pulsar (game client) and Magnetar (dedicated server) |
+| `ClientPlugin/OpusService.cs`, `OpusCodec.cs` | Opus decoding and 48 kHz voices for the mod in the same game, on any server |
 | `Shared/MusicHost.cs` | session attach/detach, chat hooks, world snapshot, packet routing |
 | `Shared/Commands.cs` | `!jb` chat commands |
 | `Shared/Config.cs`, `ConfigFile.cs` | config fields and defaults; `MMusic.cfg` read/write |
 | `Shared/Streaming/` | `JukeboxSession` (queue, loop, seek, decode-ahead), `StreamEngine` (real-time 60 ms streamer), `StereoLinks`, `WorldSnapshot` |
-| `Shared/Media/` | `yt-dlp` search/resolve, `AudioCache`, `TrackDecoder` (ffmpeg), `MiniJson`, HTTP |
-| `Shared/Audio/` | `AudioFormat` (frame layout, gains), IMA ADPCM (`Adpcm`), block ADPCM 4/5-bit (`BlockAdpcm`) |
+| `Shared/Media/` | `yt-dlp` search/resolve, `AudioCache`, `TrackDecoder` (ffmpeg: PCM and Opus), `OggOpusReader`, `MiniJson`, HTTP |
+| `Shared/Audio/` | `AudioFormat` (frame layout, gains), block ADPCM (`BlockAdpcm`), `MediaFrame` (one frame: PCM and Opus packets) |
 | `Shared/Net/` | `ModProtocol` (every mod message layout), `LocalSink` (host playback without the mod) |
 | `Shared/Screens/` | `ScreenSync` (now-playing state, buttons, search), `CoverArt`, `LyricsFinder`, `MusicSearch` |
 | `mod/MMusicSpeaker/.../MMusicSpeaker/` | the client mod, partial classes by concern. `MusicClient.cs`: session, messages, update loop |
-| `.../Audio/` | `MusicClient.Stream` (one stream's state), `.Mixer` (chunks, low-pass, limiter), `.Panning` (virtual speakers, ears, fall-off), `.Codecs` (ADPCM decoders) |
+| `.../Audio/` | `MusicClient.Stream` (one stream's state), `.Mixer` (chunks, low-pass, limiter), `.Panning` (virtual speakers, ears, fall-off), `.Timeline` (one clock for all streams, voice starts), `.Codecs` (ADPCM decoder), `.Opus` (the plugin's offer, `/mm codec`) |
 | `.../Spatial/` | `MusicClient.Vacuum`, `.Walls` (ray, doors, sealed faces), `.Route` (corners, breadcrumbs), `.SoundMap` (distance field) |
 | `.../Screens/` | `ScreenData`, `Screens` (+ `.Covers`, `.Acrux`, `.Lyrics`: what the server sends), `NowPlayingScript` (+ `.Pointer`, `.Lyrics`, `.Drawing`: the LCD scripts), `SearchView` |
 | `MMusicClient.xml`, `MMusicServer.xml` | PluginHub / MagnetarHub manifests (`SourceDirectories`: entry project + `Shared`) |

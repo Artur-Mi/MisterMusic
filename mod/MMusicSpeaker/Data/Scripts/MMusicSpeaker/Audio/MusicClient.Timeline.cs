@@ -11,8 +11,8 @@ namespace MMusicSpeaker
     public partial class MusicClient
     {
         // Every audio packet carries its engine's frame number (ModProtocol, Audio [15..18]): frame n of every stream
-        // belongs to the same moment. Position p (in samples: frame x FrameSamples + i)
-        // plays at m_timeline + p / SampleRate on this client's Stopwatch, for all streams alike. Each stream submits
+        // belongs to the same moment. Position p (in samples at the stream's rate: frame x 60 ms + i)
+        // plays at m_timeline + p / Rate on this client's Stopwatch, for all streams alike. Each stream submits
         // its samples at their place on it: what comes too late is dropped, what is early waits behind silence.
         //
         // Why: without it each stream filled a gap in the data (a seek: about a second without packets) with silent
@@ -43,23 +43,23 @@ namespace MMusicSpeaker
 
         private static long Ticks(double seconds) { return (long)(seconds * Stopwatch.Frequency); }
 
-        /// <summary>Samples to Stopwatch ticks, without overflowing on a long-running server's positions.</summary>
-        private static long SamplesToTicks(long samples)
+        /// <summary>Server frames to Stopwatch ticks, without overflowing on a long-running server's numbers.</summary>
+        private static long FramesToTicks(long frames)
         {
-            long q = samples / SampleRate, r = samples % SampleRate;
-            return q * Stopwatch.Frequency + r * Stopwatch.Frequency / SampleRate;
+            long q = frames / 50, r = frames % 50;   // 50 frames are 3 s
+            return q * 3 * Stopwatch.Frequency + r * 3 * Stopwatch.Frequency / 50;
         }
 
-        private static long TicksToSamples(long ticks)
+        private static long TicksToSamples(long ticks, int rate)
         {
             long f = Stopwatch.Frequency, q = ticks / f, r = ticks % f;
-            return q * SampleRate + r * SampleRate / f;
+            return q * rate + r * rate / f;
         }
 
         /// <summary>Keeps the timeline where the packets can make it: late enough for the lead, not needlessly later.</summary>
-        private void NoteArrival(long position, long now)
+        private void NoteArrival(uint frame, long now)
         {
-            long at = now - SamplesToTicks(position);   // position 0's time, had this packet played on arrival
+            long at = now - FramesToTicks(frame);   // position 0's time, had this packet played on arrival
             if (!m_hasTimeline)
             {
                 m_timeline = at + Ticks(CushionSeconds);
@@ -85,10 +85,10 @@ namespace MMusicSpeaker
         }
 
         /// <summary>A packet into the stream's queue, which stays continuous: frames that never came are silence.</summary>
-        private void Enqueue(Stream s, short[] frame, long position, long now)
+        private void Enqueue(Stream s, short[] frame, long position)
         {
-            NoteArrival(position, now);
-            if (position > s.QueueEnd + MaxGapSamples || position < s.QueueEnd - MaxGapSamples)
+            int most = MaxGapSamples * s.Scale;
+            if (position > s.QueueEnd + most || position < s.QueueEnd - most)
             {
                 // Far from the queue's end (a long pause, a restarted server): start here.
                 s.Pending.Clear();
@@ -122,9 +122,10 @@ namespace MMusicSpeaker
 
         private readonly System.Collections.Generic.List<Stream> m_starting = new System.Collections.Generic.List<Stream>();
         private readonly System.Collections.Generic.List<MyEntity3DSoundEmitter> m_startVoices = new System.Collections.Generic.List<MyEntity3DSoundEmitter>();
+        private readonly System.Collections.Generic.List<bool> m_start48 = new System.Collections.Generic.List<bool>();   // per voice: at 48 kHz
         private readonly System.Collections.Generic.List<long> m_startTimes = new System.Collections.Generic.List<long>();
         private int m_startRetries;                     // starts done again (debug line)
-        private byte[] m_pad;
+        private byte[] m_pad, m_pad48;
 
         private void StopVoices(Stream s)
         {
@@ -156,7 +157,7 @@ namespace MMusicSpeaker
                     // with the next buffer, on the device's next mixing period: up to a period late, unnoticed. So
                     // less than DryMarginSamples left (a stall about as long as the lead) counts as dry too.
                     if (s.Started && (!s.Speakers[0].IsPlaying ||
-                        TicksToSamples(m_updateNow - s.StartTimestamp) + DryMarginSamples > s.SubmittedSamples))
+                        TicksToSamples(m_updateNow - s.StartTimestamp, s.Rate) + DryMarginSamples * s.Scale > s.SubmittedSamples))
                         StopVoices(s);
                     if (!s.Started && DueToStart(s))
                         m_starting.Add(s);
@@ -164,9 +165,13 @@ namespace MMusicSpeaker
             if (m_starting.Count == 0)
                 return;
             if (m_pad == null)
+            {
                 m_pad = new byte[PadSamples * 2];
+                m_pad48 = new byte[PadSamples * 4];
+            }
             Vector3D camPos = cam.Position;
             m_startVoices.Clear();
+            m_start48.Clear();
             foreach (Stream s in m_starting)
             {
                 s.Started = true;
@@ -177,6 +182,7 @@ namespace MMusicSpeaker
                 {
                     s.Speakers[i].SetPosition(camPos + m_dirs[i] * SpeakerDistance);
                     m_startVoices.Add(s.Speakers[i]);
+                    m_start48.Add(s.Rate == OpusRate);
                 }
             }
             for (int tries = 1; !StartTogether() && tries < StartTries; tries++)
@@ -187,7 +193,7 @@ namespace MMusicSpeaker
             }
             foreach (Stream s in m_starting)
             {
-                s.SubmittedSamples = PadSamples;
+                s.SubmittedSamples = PadSamples * s.Scale;
                 s.Silent = true;
             }
         }
@@ -208,7 +214,8 @@ namespace MMusicSpeaker
             long last = Stopwatch.GetTimestamp();
             for (int i = 0; i < m_startVoices.Count; i++)
             {
-                m_startVoices[i].PlaySound(m_pad, 1f, VoiceMaxDistance);
+                bool fast = m_start48[i] && m_prepareVoice(m_startVoices[i], VoiceMaxDistance);
+                m_startVoices[i].PlaySound(fast ? m_pad48 : m_pad, 1f, VoiceMaxDistance);
                 long now = Stopwatch.GetTimestamp();
                 if (i > 0) m_startTimes.Add(now - last);
                 last = now;
@@ -230,7 +237,7 @@ namespace MMusicSpeaker
             if (s.QueuedSamples == 0)
                 return false;
             long head = s.QueueEnd - s.QueuedSamples;
-            return head - TicksToSamples(m_updateNow - m_timeline) <= LeadSamples;
+            return head - TicksToSamples(m_updateNow - m_timeline, s.Rate) <= LeadSamples * s.Scale;
         }
 
         /// <summary>
@@ -239,7 +246,7 @@ namespace MMusicSpeaker
         /// </summary>
         private bool AlignToTimeline(Stream s, int n)
         {
-            long want = TicksToSamples(s.StartTimestamp - m_timeline) + s.SubmittedSamples;
+            long want = TicksToSamples(s.StartTimestamp - m_timeline, s.Rate) + s.SubmittedSamples;
             long head = s.QueueEnd - s.QueuedSamples;
             if (head < want)
             {
@@ -247,16 +254,17 @@ namespace MMusicSpeaker
                 short[] dropped = TakeSamples(s, drop);
                 // Dropped in the middle of the music: crossfade from how the dropped part went on into what plays
                 // next (a bare cut clicks). After silence the next chunk fades in anyway.
-                if (!s.Silent && s.Splice == null && dropped.Length >= SpliceSamples)
+                int splice = SpliceSamples * s.Scale;
+                if (!s.Silent && s.Splice == null && dropped.Length >= splice)
                 {
-                    s.Splice = new short[SpliceSamples];
-                    System.Array.Copy(dropped, 0, s.Splice, 0, SpliceSamples);
+                    s.Splice = new short[splice];
+                    System.Array.Copy(dropped, 0, s.Splice, 0, splice);
                 }
                 return false;
             }
             if (head > want)
             {
-                int wait = (int)System.Math.Min(head - want, ChunkSamples);
+                int wait = (int)System.Math.Min(head - want, ChunkSamples * s.Scale);
                 var silence = new byte[wait * 2];
                 for (int i = 0; i < n; i++)
                     s.Speakers[i].PlaySound(silence, 1f, VoiceMaxDistance);

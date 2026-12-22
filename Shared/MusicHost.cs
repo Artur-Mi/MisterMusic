@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using MMusic.Audio;
 using MMusic.Media;
 using MMusic.Net;
@@ -46,8 +47,8 @@ namespace MMusic
         private IMyMultiplayer m_modHooked;
         private IMyUtilities m_localModHooked;
         private readonly HashSet<ulong> m_warnedNoMod = new HashSet<ulong>();
-        // Players whose MMusicSpeaker mod said hello with this plugin's version (a set; the value means nothing)
-        private readonly ConcurrentDictionary<ulong, byte> m_modClients = new ConcurrentDictionary<ulong, byte>();
+        // Players whose MMusicSpeaker mod said hello with this plugin's version, and whether they take Opus
+        private readonly ConcurrentDictionary<ulong, bool> m_modClients = new ConcurrentDictionary<ulong, bool>();
         private readonly HashSet<ulong> m_wrongVersion = new HashSet<ulong>();   // said hello with another version, and were told
         private int m_tick;
 
@@ -204,13 +205,15 @@ namespace MMusic
                 if (m_modClients.ContainsKey(sender)) m_screens?.OnClientMessage(sender, data);
                 return;
             }
-            if (data[0] == ModProtocol.Hello && OnHello(sender, data[1]))
-                Log.Info($"{sender} has the MMusicSpeaker mod: sending 3D streams");
+            if (data[0] == ModProtocol.Hello && OnHello(sender, data))
+                Log.Info($"{sender} has the MMusicSpeaker mod: sending 3D streams, {Codec(sender)}");
         }
 
-        /// <summary>A player's mod said hello: answers with our version. True the first time it's one we can talk to.</summary>
-        private bool OnHello(ulong steamId, byte version)
+        /// <summary>A player's mod said hello: answers with our version. True when it's one we can talk to and
+        /// says something new: its first, or another codec.</summary>
+        private bool OnHello(ulong steamId, byte[] hello)
         {
+            byte version = hello[1];
             SendToMod(steamId, new[] { ModProtocol.HelloAck, ModProtocol.Version });
             if (version != ModProtocol.Version)
             {
@@ -224,8 +227,14 @@ namespace MMusic
                 return false;
             }
             m_screens?.Clients.Add(steamId);
-            return m_modClients.TryAdd(steamId, 0);
+            bool opus = hello.Length > 2 && (hello[2] & ModProtocol.HelloTakesOpus) != 0;
+            bool news = !m_modClients.TryGetValue(steamId, out bool before) || before != opus;
+            m_modClients[steamId] = opus;
+            return news;
         }
+
+        private string Codec(ulong steamId) =>
+            m_modClients.TryGetValue(steamId, out bool opus) && opus ? "Opus (their game runs the MMusic plugin)" : "ADPCM";
 
         /// <summary>
         /// The host's own mod (Config.HostUsesMod): from now on the host gets the same streams as a joining player with
@@ -245,8 +254,8 @@ namespace MMusic
                 m_screens?.OnClientMessage(local, data);
                 return;
             }
-            if (data[0] == ModProtocol.Hello && OnHello(local, data[1]))
-                Log.Info("The host's own MMusicSpeaker mod said hello: the host hears what joining players hear");
+            if (data[0] == ModProtocol.Hello && OnHello(local, data))
+                Log.Info($"The host's own MMusicSpeaker mod said hello: the host hears what joining players hear, {Codec(local)}");
         }
 
         // Messages from other players. Fires after the vanilla server has broadcast the message
@@ -277,11 +286,13 @@ namespace MMusic
                 // Nothing to play from without a live character, so don't waste the bandwidth.
                 if (p.Id.SerialId != 0 || c == null || c.IsDead || c.MarkedForClose || m_commands.Muted.Contains(p.Id.SteamId))
                     continue;
+                bool hasMod = m_modClients.TryGetValue(p.Id.SteamId, out bool takesOpus);
                 listeners.Add(new ListenerState
                 {
                     SteamId = p.Id.SteamId,
                     Position = c.PositionComp.GetPosition(),
-                    HasMod = m_modClients.ContainsKey(p.Id.SteamId),
+                    HasMod = hasMod,
+                    TakesOpus = takesOpus,
                     CharacterId = c.EntityId,
                 });
             }
@@ -343,7 +354,7 @@ namespace MMusic
                 ? " (remote, MMusicSpeaker mod: 3D streams from each jukebox)"
                 : " (remote, no MMusicSpeaker mod: you can't hear the music)";
             sb.AppendLine($"You: {steamId}{(steamId == local ? " (host)" : remote)}");
-            sb.AppendLine($"Players with the mod: {m_modClients.Count}");
+            sb.AppendLine($"Players with the mod: {m_modClients.Count}, {m_modClients.Values.Count(o => o)} of them on Opus. You: {Codec(steamId)}");
 
             var me = Sync.Players.GetPlayerById(new MyPlayer.PlayerId(steamId, 0))?.Character;
             var snap = m_engine.Snapshot;
@@ -356,6 +367,7 @@ namespace MMusic
             }
             foreach (var kv in m_engine.Sessions)
                 sb.AppendLine($"  session {Name(kv.Key)}: {kv.Value.Current?.Title ?? "idle"}, {kv.Value.QueueSnapshot().Count} queued" +
+                              (kv.Value.Current != null ? $", {kv.Value.OpusSource}" : "") +
                               (m_links.TryGet(kv.Key, out var pair) ? $", pair L={Name(pair.Left)} R={Name(pair.Right)}" : ""));
             if (steamId == local)
                 foreach (string line in m_local.Describe())

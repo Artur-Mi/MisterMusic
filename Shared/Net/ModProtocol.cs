@@ -11,7 +11,8 @@ namespace MMusic.Net
     /// on a mismatch the player is told, and gets nothing else. Any change to a message layout raises Version, here and
     /// in the mod.
     ///
-    /// Hello    (client → server, on load and every 30 s): [0] = 1, [1] = the mod's Version.
+    /// Hello    (client → server, on load, every 30 s, and when the answer to [2] changes): [0] = 1, [1] = the mod's
+    ///   Version, [2] = 1 when this player takes Opus (their own game runs the MMusic plugin, see OpusService), else 0.
     /// HelloAck (server → client, the answer to every Hello): [0] = 7, [1] = the plugin's Version. A mod that never
     ///   gets one knows the plugin isn't running, rather than "nothing nearby".
     ///
@@ -27,6 +28,22 @@ namespace MMusic.Net
     ///            stream in a tick. The mod places each packet on one timeline by it, so the two sides of a stereo pair
     ///            stay in step whatever the arrival jitter
     ///   [19..]   block ADPCM (Shared/Audio/BlockAdpcm.cs), BlockAdpcm.PayloadBytes(1440) bytes
+    ///
+    /// OpusAudio (server → client, instead of Audio, to a player who takes Opus): the Opus packets of one jukebox
+    ///   session (stereo, 48 kHz) that belong to one 60 ms frame, once for all its speakers: the two sides of a stereo
+    ///   pair play from the same packets. YouTube's own packets as they came, or the server's encode of another format.
+    ///   [0]      13
+    ///   [1]      Version
+    ///   [2..9]   session id (Int64)
+    ///   [10..13] the engine's frame number (UInt32), as in Audio
+    ///   [14..17] index (UInt32): one more for each frame of this session. A step past the last one received means
+    ///            the decoder missed something (just came in range); a pause makes no step
+    ///   [18]     flags: 1 = a play starts here (a track, or a seek): reset the decoder
+    ///   [19..20] where the first packet's sound starts, in 48 kHz samples from the frame's start (Int16). Negative
+    ///            only with flag 1: that much is there for the decoder to settle and must not be heard
+    ///   [21]     speaker count n, then n x 13 bytes, each as in Audio: entity id (Int64), channel, offset along Left,
+    ///            max distance (UInt16), volume
+    ///   then     packet count, then per packet its length (UInt16) and bytes
     ///
     /// NowPlaying (server → client, about once a second per session to screen mods within ScreenRange):
     ///   [0]      3
@@ -103,7 +120,15 @@ namespace MMusic.Net
         /// </summary>
         public const long LocalHelloId = 4721301;
         public const long LocalAudioId = 4721302;
-        public const byte Version = 4;          // the mod's MusicClient.Version must match
+
+        /// <summary>
+        /// In process too, on every player's own game that runs the plugin, host or not: the plugin offers its mod an
+        /// Opus decoder and 48 kHz voices, which a mod can't have by itself (ClientPlugin/OpusService.cs).
+        /// OpusServiceId: plugin → mod, the offer, or null to take it back. OpusRequestId: mod → plugin, "offer it again".
+        /// </summary>
+        public const long OpusServiceId = 4721303;
+        public const long OpusRequestId = 4721304;
+        public const byte Version = 5;          // the mod's MusicClient.Version must match
         public const byte Hello = 1;
         public const byte Audio = 2;
         public const byte NowPlaying = 3;
@@ -116,6 +141,10 @@ namespace MMusic.Net
         public const byte Enqueue = 10;     // client → server: queue a result, or a page's songs
         public const byte InputBlock = 11;  // client → server: the player is typing on a screen; block their controls
         public const byte Notice = 12;      // server → client: a short line for the screen ("Queued: ...")
+        public const byte OpusAudio = 13;   // server → client: Audio for players who take Opus
+        public const byte HelloTakesOpus = 1;
+        public const int OpusHeader = 22;
+        public const int OpusSpeakerBytes = 13;
         public const int ArtHeader = 10;
         public const int ControlLength = 19;
         public const int LyricsHeader = 8;
@@ -130,20 +159,61 @@ namespace MMusic.Net
             for (int i = 0; i < 8; i++) p[2 + i] = (byte)(entityId >> (8 * i));
             p[10] = channel;
             p[11] = (byte)offsetDm;
-            int dist = maxDistance < 1 ? 1 : maxDistance > 65535 ? 65535 : (int)maxDistance;
+            int dist = Distance(maxDistance);
             p[12] = (byte)dist;
             p[13] = (byte)(dist >> 8);
-            p[14] = (byte)(volume <= 0 ? 0 : volume >= 1 ? 255 : (int)(volume * 255));
+            p[14] = VolumeByte(volume);
             for (int i = 0; i < 4; i++) p[15 + i] = (byte)(frame >> (8 * i));
             System.Buffer.BlockCopy(payload, 0, p, AudioHeader, payloadBytes);
             return p;
         }
 
+        /// <summary>One speaker of an OpusAudio message.</summary>
+        public struct Speaker
+        {
+            public long EntityId;
+            public byte Channel;
+            public sbyte OffsetDm;
+            public float MaxDistance;
+            public float Volume;
+        }
+
+        public static byte[] OpusPacket(long sessionId, uint frame, uint index, MMusic.Audio.OpusFrame opus, List<Speaker> speakers)
+        {
+            int size = OpusHeader + speakers.Count * OpusSpeakerBytes + 1;
+            foreach (byte[] packet in opus.Packets) size += 2 + packet.Length;
+            var b = new List<byte>(size) { OpusAudio, Version };
+            PutInt64(b, sessionId);
+            PutUInt32(b, frame);
+            PutUInt32(b, index);
+            b.Add((byte)(opus.First ? 1 : 0));
+            PutUInt16(b, opus.Offset);
+            b.Add((byte)speakers.Count);
+            foreach (Speaker s in speakers)
+            {
+                PutInt64(b, s.EntityId);
+                b.Add(s.Channel);
+                b.Add((byte)s.OffsetDm);
+                PutUInt16(b, Distance(s.MaxDistance));
+                b.Add(VolumeByte(s.Volume));
+            }
+            b.Add((byte)opus.Packets.Count);
+            foreach (byte[] packet in opus.Packets)
+            {
+                PutUInt16(b, packet.Length);
+                b.AddRange(packet);
+            }
+            return b.ToArray();
+        }
+
+        private static int Distance(float metres) => metres < 1 ? 1 : metres > 65535 ? 65535 : (int)metres;
+        private static byte VolumeByte(float volume) => (byte)(volume <= 0 ? 0 : volume >= 1 ? 255 : (int)(volume * 255));
+
         /// <summary>Same packet with another volume byte (personal "!jb vol"), sharing nothing with the original.</summary>
         public static byte[] WithVolume(byte[] packet, float volume)
         {
             var copy = (byte[])packet.Clone();
-            copy[14] = (byte)(volume <= 0 ? 0 : volume >= 1 ? 255 : (int)(volume * 255));
+            copy[14] = VolumeByte(volume);
             return copy;
         }
 

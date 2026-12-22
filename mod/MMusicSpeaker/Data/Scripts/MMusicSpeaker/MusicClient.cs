@@ -43,7 +43,7 @@ namespace MMusicSpeaker
     public partial class MusicClient : MySessionComponentBase
     {
         private const ushort Channel = 47213;
-        private const byte Version = 4;        // must match the plugin's ModProtocol.Version; raised with any layout change
+        private const byte Version = 5;        // must match the plugin's ModProtocol.Version; raised with any layout change
         private const byte Hello = 1;
         private const byte Audio = 2;
         private const int AudioHeader = 19;
@@ -53,18 +53,23 @@ namespace MMusicSpeaker
         private const long LocalHelloId = 4721301;    // mod -> plugin
         private const long LocalAudioId = 4721302;    // plugin -> mod
         private const int IdleTicks = 120;     // 2 s without data: stop that stream
+        // Sample counts here and in the other files are at 24 kHz, the ADPCM's rate; a stream at another rate multiplies
+        // them by its Scale.
         private const int MaxQueuedSamples = 15 * 1440;  // drop the oldest beyond 900 ms (after a hitch)
         private const int SpliceSamples = 120;           // 5 ms crossfade where a drop joins the audio
-        private const int ChunkSamples = 480;            // 20 ms at 24 kHz
+        private const int ChunkSamples = 480;            // 20 ms
         private const int LeadSamples = 1920;            // keep ~80 ms submitted ahead of playback
         private const int SampleRate = 24000;
         private const float SpeakerDistance = 1f;       // virtual speakers' distance from the camera
         private const float VoiceMaxDistance = 100000f; // so the engine's own fall-off stays ~1 for them
         private const float NearSpread = 1.5f;          // closer than this, the sound spreads to all speakers
 
-        // One dictionary per channel (0 mono, 1 left, 2 right), keyed by jukebox entity id.
+        // One dictionary per channel (0 mono, 1 left, 2 right) and rate (from 3 on: 48 kHz), keyed by jukebox entity id.
+        // Apart by rate, so that when the codec changes the old stream plays out what it has while the new one starts at
+        // its own place on the timeline.
         private readonly Dictionary<long, Stream>[] m_streams =
         {
+            new Dictionary<long, Stream>(), new Dictionary<long, Stream>(), new Dictionary<long, Stream>(),
             new Dictionary<long, Stream>(), new Dictionary<long, Stream>(), new Dictionary<long, Stream>(),
         };
         private readonly List<long> m_remove = new List<long>();
@@ -74,6 +79,7 @@ namespace MMusicSpeaker
         private MyEntity3DSoundEmitter m_heartbeat;  // OpenAL only: refreshes the listener orientation each tick
         private static readonly byte[] Silence = new byte[4];
         private static readonly byte[] SilentChunk = new byte[ChunkSamples * 2];   // keeps a stream's voices alive in a gap
+        private static readonly byte[] SilentChunk48 = new byte[ChunkSamples * 4];
 
         private bool m_debug;
         private int m_debugTick;
@@ -94,11 +100,16 @@ namespace MMusicSpeaker
                 StopAll();   // streams come back on the next packets, with the new speaker layout
                 MyLog.Default.WriteLine("[MMusicSpeaker] mode set by chat: " + ModeName);
             }
+            else if (parts.Length >= 2 && parts[1] == "codec")
+            {
+                ChooseCodec(parts.Length >= 3 ? parts[2].ToLower() : null);
+                return;
+            }
             else if (parts.Length >= 2 && parts[1] == "debug")
             {
                 m_debug = !m_debug;
             }
-            MyAPIGateway.Utilities.ShowMessage("MMusic", "3D audio: " + ModeName + (m_debug ? ", debug on" : ""));
+            MyAPIGateway.Utilities.ShowMessage("MMusic", "3D audio: " + ModeName + ", " + CodecName + (m_debug ? ", debug on" : ""));
         }
 
         private const string ModeFile = "audio-mode.txt";
@@ -125,13 +136,13 @@ namespace MMusicSpeaker
             catch (System.Exception ex) { MyLog.Default.WriteLine("[MMusicSpeaker] could not save the mode: " + ex.Message); }
         }
 
-        private void StopAll()
+        private void StopAll(int from = 0)
         {
-            foreach (Dictionary<long, Stream> streams in m_streams)
+            for (int i = from; i < m_streams.Length; i++)
             {
-                foreach (Stream s in streams.Values)
+                foreach (Stream s in m_streams[i].Values)
                     Stop(s);
-                streams.Clear();
+                m_streams[i].Clear();
             }
         }
 
@@ -164,6 +175,8 @@ namespace MMusicSpeaker
                 else
                     MyAPIGateway.Multiplayer.RegisterSecureMessageHandler(Channel, OnMessage);
                 m_registered = true;
+                MyAPIGateway.Utilities.RegisterMessageHandler(OpusServiceId, OnOpusService);
+                MyAPIGateway.Utilities.SendModMessage(OpusRequestId, null);   // answered at once, if the plugin is there
                 MyAPIGateway.Utilities.MessageEntered += OnChat;
                 if (IsHost)
                     Screens.SendToServer = p => MyAPIGateway.Utilities.SendModMessage(LocalHelloId, p);
@@ -179,14 +192,16 @@ namespace MMusicSpeaker
                     (saved == null ? ". Native Linux (Pulsar LinuxCompat)? Type /mm mode openal once." : ""));
             }
 
+            bool helloNow = m_helloNow;
+            m_helloNow = false;
             if (IsHost)
             {
                 // No plugin on this host: nobody answers, and nothing plays.
-                if (m_tick % (m_gotLocalAudio ? HelloEveryTicks : LocalHelloEveryTicks) == 0)
-                    MyAPIGateway.Utilities.SendModMessage(LocalHelloId, new byte[] { Hello, Version });
+                if (helloNow || m_tick % (m_gotLocalAudio ? HelloEveryTicks : LocalHelloEveryTicks) == 0)
+                    MyAPIGateway.Utilities.SendModMessage(LocalHelloId, HelloMessage());
             }
-            else if (m_tick % HelloEveryTicks == 0)
-                MyAPIGateway.Multiplayer.SendMessageToServer(Channel, new byte[] { Hello, Version }, true);
+            else if (helloNow || m_tick % HelloEveryTicks == 0)
+                MyAPIGateway.Multiplayer.SendMessageToServer(Channel, HelloMessage(), true);
             m_tick++;
             Screens.Update();
 
@@ -198,6 +213,8 @@ namespace MMusicSpeaker
 
             m_updateNow = Stopwatch.GetTimestamp();
             StartVoices();
+            if (m_opusDecode == null)   // the plugin took its offer back: without it these can't play right
+                StopAll(3);
             for (int ch = 0; ch < m_streams.Length; ch++)
             {
                 m_remove.Clear();
@@ -241,55 +258,68 @@ namespace MMusicSpeaker
                     case Screens.HelloAckMsg: Screens.PluginState = p[1] == Version ? Plugin.Ready : Plugin.WrongVersion; return;
                     case Screens.PageMsg: Screens.OnPage(p); return;
                     case Screens.NoticeMsg: Screens.OnNotice(p); return;
+                    case OpusAudio: OnOpusAudio(p); return;
                 }
             }
             if (!fromServer || p == null || p.Length < AudioHeader || p[0] != Audio || p[1] != Version)
                 return;
 
-            long entityId = 0;
-            for (int i = 0; i < 8; i++) entityId |= (long)p[2 + i] << (8 * i);
             int ch = p[10];
             if (ch > 2)
                 return;
             short[] frame = BlockDecode(p, AudioHeader, FrameSamples);
             if (frame == null)
                 return;
-            long position = (long)((uint)p[15] | ((uint)p[16] << 8) | ((uint)p[17] << 16) | ((uint)p[18] << 24)) * FrameSamples;
-
-            Dictionary<long, Stream> streams = m_streams[ch];
-            Stream s;
-            if (!streams.TryGetValue(entityId, out s))
-            {
-                IMyEntity e = MyAPIGateway.Entities.GetEntityById(entityId);
-                MyEntity entity = e as MyEntity;
-                if (entity == null)
-                    return;   // the jukebox hasn't streamed in to this client yet
-                int n = m_openAl ? AlSpeakers : XaSpeakers;
-                s = new Stream
-                {
-                    Entity = entity, QueueEnd = position, Speakers = new MyEntity3DSoundEmitter[n], Channel = ch,
-                    Dry = new float[n], Wet = new float[n], LastDry = new float[n], LastWet = new float[n],
-                };
-                for (int i = 0; i < n; i++)
-                    s.Speakers[i] = new MyEntity3DSoundEmitter(entity);
-                streams[entityId] = s;
-            }
-
+            uint number = ReadUInt32(p, 15);
+            long position = (long)number * FrameSamples;
+            NoteArrival(number, Stopwatch.GetTimestamp());
+            Stream s = GetStream(ReadInt64(p, 2), ch, SampleRate, position);
+            if (s == null)
+                return;
             s.OffsetMetres = (sbyte)p[11] / 10f;
             s.MaxDistance = p[12] | (p[13] << 8);
             s.Volume = p[14] / 255f;
-            Enqueue(s, frame, position, Stopwatch.GetTimestamp());
+            Receive(s, frame, position);
+        }
+
+        /// <summary>The stream of this jukebox, channel and rate, made on its first packet; null while the jukebox isn't here.</summary>
+        private Stream GetStream(long entityId, int ch, int rate, long position)
+        {
+            Dictionary<long, Stream> streams = m_streams[rate == SampleRate ? ch : ch + 3];
+            Stream s;
+            if (streams.TryGetValue(entityId, out s))
+                return s;
+            MyEntity entity = MyAPIGateway.Entities.GetEntityById(entityId) as MyEntity;
+            if (entity == null)
+                return null;   // the jukebox hasn't streamed in to this client yet
+            int n = m_openAl ? AlSpeakers : XaSpeakers;
+            s = new Stream(rate)
+            {
+                Entity = entity, QueueEnd = position, Speakers = new MyEntity3DSoundEmitter[n], Channel = ch,
+                Dry = new float[n], Wet = new float[n], LastDry = new float[n], LastWet = new float[n],
+            };
+            for (int i = 0; i < n; i++)
+                s.Speakers[i] = new MyEntity3DSoundEmitter(entity);
+            streams[entityId] = s;
+            return s;
+        }
+
+        /// <summary>Decoded samples into the stream's queue, which is kept from growing past MaxQueuedSamples.</summary>
+        private void Receive(Stream s, short[] frame, long position)
+        {
+            Enqueue(s, frame, position);
             s.LastData = m_tick;
-            if (s.QueuedSamples > MaxQueuedSamples && s.Splice == null)
+            int most = MaxQueuedSamples * s.Scale, splice = SpliceSamples * s.Scale;
+            if (s.QueuedSamples > most && s.Splice == null)
             {
                 // Keep how the dropped part goes on, to crossfade it into where playback picks up: a bare cut clicked.
-                s.Splice = new short[SpliceSamples];
+                s.Splice = new short[splice];
                 short[] head = s.Pending.Peek();
-                int got = System.Math.Min(SpliceSamples, head.Length - s.HeadOffset);
+                int got = System.Math.Min(splice, head.Length - s.HeadOffset);
                 System.Array.Copy(head, s.HeadOffset, s.Splice, 0, got);
-                if (got < SpliceSamples) s.Splice = null;   // too little left in the frame to bother: rare
+                if (got < splice) s.Splice = null;   // too little left in the frame to bother: rare
             }
-            while (s.QueuedSamples > MaxQueuedSamples)   // way behind (a hitch): drop the oldest instead of playing it late
+            while (s.QueuedSamples > most)   // way behind (a hitch): drop the oldest instead of playing it late
             {
                 short[] old = s.Pending.Dequeue();
                 s.QueuedSamples -= old.Length - s.HeadOffset;
@@ -302,7 +332,10 @@ namespace MMusicSpeaker
             if (m_registered && MyAPIGateway.Multiplayer != null && !MyAPIGateway.Multiplayer.IsServer)
                 MyAPIGateway.Multiplayer.UnregisterSecureMessageHandler(Channel, OnMessage);
             if (m_registered && MyAPIGateway.Utilities != null)
+            {
                 MyAPIGateway.Utilities.UnregisterMessageHandler(LocalAudioId, OnLocalAudio);
+                MyAPIGateway.Utilities.UnregisterMessageHandler(OpusServiceId, OnOpusService);
+            }
             if (m_registered && MyAPIGateway.Utilities != null)
                 MyAPIGateway.Utilities.MessageEntered -= OnChat;
             m_registered = false;

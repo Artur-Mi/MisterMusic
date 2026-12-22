@@ -11,7 +11,8 @@ namespace MMusic.Streaming
 {
     /// <summary>
     /// Real-time streamer. Every 60 ms it pulls one frame from each jukebox and queues, for each listener in range,
-    /// an ADPCM packet per jukebox channel for the MMusicSpeaker client mod (one encode per channel, shared by all),
+    /// an ADPCM packet per jukebox channel for the MMusicSpeaker client mod (one encode per channel, shared by all), the
+    /// track's Opus packets for those whose own MMusic plugin decodes them (one message per jukebox session),
     /// or for the hosting player raw PCM for LocalSink. Players without the mod get nothing: see NoModNearby.
     /// </summary>
     public sealed class StreamEngine : IDisposable
@@ -41,7 +42,7 @@ namespace MMusic.Streaming
         }
 
         // Engine thread only
-        private readonly Dictionary<long, short[]> m_frames = new Dictionary<long, short[]>();
+        private readonly Dictionary<long, MediaFrame> m_frames = new Dictionary<long, MediaFrame>();
         private readonly float[] m_mix = new float[AudioFormat.SamplesPerFrame];
         private readonly short[] m_out = new short[AudioFormat.SamplesPerFrame];
 
@@ -50,6 +51,10 @@ namespace MMusic.Streaming
         private readonly List<(long, byte)> m_modStale = new List<(long, byte)>();
         private readonly short[] m_modPcm = new short[AudioFormat.SamplesPerFrame];
         private readonly byte[] m_modBlock = new byte[BlockAdpcm.PayloadBytes(AudioFormat.SamplesPerFrame)];
+        // This tick's Opus messages by session, shared by every listener with the same volume.
+        private readonly Dictionary<long, byte[]> m_opusPackets = new Dictionary<long, byte[]>();
+        private readonly List<ModProtocol.Speaker> m_speakers = new List<ModProtocol.Speaker>();
+        private readonly HashSet<long> m_opusSent = new HashSet<long>();   // sessions done for the current listener
         private long m_tick;
         private long m_frame;   // the real-time frame being sent (Loop's clock): the packets' frame number
 
@@ -138,8 +143,10 @@ namespace MMusic.Streaming
             // 1. One stereo frame from every session, whether or not anyone hears it, so playback keeps real time.
             m_frames.Clear();
             foreach (var kv in Sessions)
-                if (kv.Value.TryTakeFrame(out short[] f))
+                if (kv.Value.TryTakeFrame(out MediaFrame f))
                     m_frames[kv.Key] = f;
+
+            m_opusPackets.Clear();
 
             // 2. Each listener: the host plays locally, mod players get the streams, the rest can't hear anything.
             foreach (ListenerState listener in snap.Listeners)
@@ -172,8 +179,9 @@ namespace MMusic.Streaming
 
             foreach (JukeboxState jb in snap.Jukeboxes)
             {
-                if (!m_frames.TryGetValue(jb.SessionId, out short[] frame))
+                if (!m_frames.TryGetValue(jb.SessionId, out MediaFrame media))
                     continue;
+                short[] frame = media.Pcm;
                 float range = jb.Range * m_config.RangeMultiplier;
                 if (range <= 0 || Vector3D.Distance(listener.Position, jb.Position) > range * 1.1f)
                     continue;   // out of earshot; the emitter would be silent anyway
@@ -209,19 +217,25 @@ namespace MMusic.Streaming
         private void EmitModStreams(WorldSnapshot snap, ListenerState listener)
         {
             float personal = PersonalVolume.TryGetValue(listener.SteamId, out float pv) ? pv : 1f;
+            m_opusSent.Clear();
             foreach (JukeboxState jb in snap.Jukeboxes)
             {
-                if (!m_frames.TryGetValue(jb.SessionId, out short[] frame))
+                if (!m_frames.TryGetValue(jb.SessionId, out MediaFrame media))
                     continue;
                 float range = jb.Range * m_config.RangeMultiplier;
                 if (range <= 0 || Vector3D.Distance(listener.Position, jb.Position) > range * 1.1f)
                     continue;
 
+                if (listener.TakesOpus && media.Opus != null)
+                {
+                    if (m_opusSent.Add(jb.SessionId)) SendOpus(snap, listener, jb.SessionId, media, personal);
+                    continue;
+                }
+                short[] frame = media.Pcm;
                 if (jb.Channel == Channel.Mono && m_config.ModStereoSpread > 0)
                 {
-                    sbyte dm = (sbyte)Math.Min(127, (int)(m_config.ModStereoSpread * 10));
-                    SendModStream(listener, jb, frame, Channel.Left, (sbyte)-dm, range, personal);
-                    SendModStream(listener, jb, frame, Channel.Right, dm, range, personal);
+                    SendModStream(listener, jb, frame, Channel.Left, (sbyte)-SpreadDm, range, personal);
+                    SendModStream(listener, jb, frame, Channel.Right, SpreadDm, range, personal);
                 }
                 else
                 {
@@ -244,6 +258,44 @@ namespace MMusic.Streaming
                     EncodeModPacket(stream, listener.CharacterId, (byte)Channel.Mono, 0, 50f, 1f)));
             }
         }
+
+        /// <summary>One session's Opus packets, with every speaker that plays them (a pair's far side too: the mod fades it).</summary>
+        private void SendOpus(WorldSnapshot snap, ListenerState listener, long sessionId, MediaFrame media, float personal)
+        {
+            if (media.Opus.Packets.Count == 0) return;   // the source's Opus ended a little before its PCM
+            byte[] packet;
+            if (personal != 1f || !m_opusPackets.TryGetValue(sessionId, out packet))
+            {
+                m_speakers.Clear();
+                foreach (JukeboxState jb in snap.Jukeboxes)
+                {
+                    float range = jb.Range * m_config.RangeMultiplier;
+                    if (jb.SessionId != sessionId || range <= 0) continue;
+                    if (jb.Channel == Channel.Mono && m_config.ModStereoSpread > 0)
+                    {
+                        AddSpeaker(jb, Channel.Left, (sbyte)-SpreadDm, range, personal);
+                        AddSpeaker(jb, Channel.Right, SpreadDm, range, personal);
+                    }
+                    else AddSpeaker(jb, jb.Channel, 0, range, personal);
+                }
+                packet = ModProtocol.OpusPacket(sessionId, (uint)m_frame, media.Index, media.Opus, m_speakers);
+                if (personal == 1f) m_opusPackets[sessionId] = packet;
+            }
+            Outbound.Enqueue(OutboundPacket.Mod(listener.SteamId, packet));
+        }
+
+        private void AddSpeaker(JukeboxState jb, Channel channel, sbyte offsetDm, float range, float personal) =>
+            m_speakers.Add(new ModProtocol.Speaker
+            {
+                EntityId = jb.EntityId,
+                Channel = (byte)channel,
+                OffsetDm = offsetDm,
+                MaxDistance = range,
+                Volume = jb.Volume * personal * AudioFormat.ModChannelGain(channel),
+            });
+
+        /// <summary>Config.ModStereoSpread in decimetres.</summary>
+        private sbyte SpreadDm => (sbyte)Math.Min(127, (int)(m_config.ModStereoSpread * 10));
 
         private bool InRangeOfMusic(WorldSnapshot snap, ListenerState listener)
         {

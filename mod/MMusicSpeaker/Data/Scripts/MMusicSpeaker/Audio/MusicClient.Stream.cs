@@ -18,6 +18,20 @@ namespace MMusicSpeaker
     {
         private sealed class Stream
         {
+            public readonly int Rate;          // of the samples it gets and its voices: 24 kHz (ADPCM) or 48 kHz (Opus)
+            public readonly int Scale;         // Rate / SampleRate: what the sample counts written for 24 kHz grow by
+            public readonly float Gain;        // the samples' level: Opus comes with headroom
+            public readonly float LowpassAlpha;
+
+            public Stream(int rate)
+            {
+                Rate = rate;
+                Scale = rate / SampleRate;
+                Gain = rate == OpusRate ? OpusGain : 1f;
+                // The same one-pole filter at this rate.
+                LowpassAlpha = 1f - (float)System.Math.Pow(1 - MusicClient.LowpassAlpha, 1.0 / Scale);
+            }
+
             public MyEntity3DSoundEmitter[] Speakers;  // Windows: ring of 8 from front, clockwise. OpenAL: 6 axes + 8 corners
             public float[] Dry, Wet;           // this tick's targets per speaker: clear samples, low-passed samples
             public float[] LastDry, LastWet;   // where the last submitted chunk ended

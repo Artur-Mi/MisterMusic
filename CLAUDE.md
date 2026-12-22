@@ -12,6 +12,7 @@ config read at run time.
 ## Where things are
 
 - Plugin logic: `Shared/` (both plugins compile it). Entry points: `ClientPlugin/Plugin.cs`, `ServerPlugin/Plugin.cs`.
+  Only in the client plugin: `ClientPlugin/Opus*.cs`, Opus decoding for the mod in the same game.
 - Mod: `mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/`, partial classes split by concern: `MusicClient.cs` (session,
   messages, update loop), `Audio/` (streams, mixer, panning, decoders), `Spatial/` (vacuum, walls, corners, sound
   map), `Screens/` (LCD scripts, Acrux touch, lyrics, search). This repo is its source of truth; never edit the

@@ -9,6 +9,18 @@ namespace MMusic
         public int MaxPlaylistEntries = 50;
         public int MaxTrackSeconds = 15 * 60;
 
+        /// <summary>
+        /// On a player's own game: true (default) takes jukebox music as Opus, 48 kHz, which this plugin decodes for the
+        /// MMusicSpeaker mod. False: the ADPCM (24 kHz) that players with only the mod get. "/mm codec" switches in game.
+        /// </summary>
+        public bool Opus = true;
+
+        /// <summary>
+        /// On the server: the Opus bitrate for tracks that aren't Opus already, kbps. YouTube's own Opus goes out as it is,
+        /// at its own bitrate (about 130).
+        /// </summary>
+        public int OpusKbps = 96;
+
         /// <summary>How far ahead of real time the engine may send (fills the client's buffer sooner).</summary>
         public int LeadMs = 300;
 

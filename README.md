@@ -5,7 +5,8 @@ streams the audio to the MMusicSpeaker Workshop mod, which players' games downlo
 what's playing, with the cover, lyrics, touch controls and YouTube Music search.
 
 How: whoever is the server runs `yt-dlp` and `ffmpeg`, decodes each jukebox's queue in real time and sends it as
-ADPCM (24 kHz, about 130 kbps per jukebox) in mod messages to each player in range. The mod plays it from the
+ADPCM (24 kHz, about 130 kbps per jukebox) in mod messages to each player in range. Players who also run the MMusic
+plugin in their own game get YouTube's own Opus audio (48 kHz) instead. The mod plays it from the
 jukebox, with direction, the vanilla jukebox's fall-off, and muffling through walls and closed doors.
 
 > Status: working, not yet on PluginHub / MagnetarHub. See [docs/STATUS.md](docs/STATUS.md).
@@ -16,7 +17,7 @@ jukebox, with direction, the vanilla jukebox's fall-off, and muffling through wa
 | Part | Install | Runs when |
 |---|---|---|
 | Server plugin (`ServerPlugin`) | Magnetar, on the dedicated server | always, on the server |
-| Client plugin (`ClientPlugin`) | Pulsar, on the host's game | only while **your game is the server**: hosting a lobby, or an offline world. Joined to someone else's server it stays idle |
+| Client plugin (`ClientPlugin`) | Pulsar, on the host's game | streams music only while **your game is the server**: hosting a lobby, or an offline world. On anyone's server with MMusic it gives you Opus sound (below) |
 | MMusicSpeaker mod (Workshop 3858541167) | add it to the world | in every player's game; downloaded with the world |
 | Acrux UI Toolkit (Workshop 3841029557) | comes with the mod (a required item) | touch input on the screens |
 
@@ -55,6 +56,8 @@ YouTube may block datacenter IPs ("Sign in to confirm you're not a bot"); a home
 | `SearchResults`, `MaxPlaylistEntries`, `MaxTrackSeconds` | 8, 50, 900 | search and queue limits |
 | `RangeMultiplier` | 1.0 | times the jukebox's Range slider |
 | `ModStereoSpread` | 0 | metres; 0 = one mono source at the jukebox, like vanilla. Above 0, left and right sources to either side (twice the bandwidth) |
+| `Opus` | true | in a player's own game: take Opus instead of ADPCM |
+| `OpusKbps` | 96 | on the server: bitrate for audio that isn't Opus already. YouTube's usually is, and goes out as it came |
 | `HostUsesMod` | true | a Pulsar host plays its own music through its mod, like a joining player |
 | `ScreenRange` | 300 | metres: who gets screen data, and how far a screen may be from its jukebox |
 | `ArtSize` | 128 | cover size in pixels; 0 = no covers |
@@ -64,6 +67,15 @@ YouTube may block datacenter IPs ("Sign in to confirm you're not a bot"); a home
 
 Players on native Linux (Pulsar's LinuxCompat) type `/mm mode openal` once: the mod can't detect it, and remembers
 the choice. Windows and Proton need nothing.
+
+## Better sound with the plugin: Opus
+
+With only the mod, music arrives as ADPCM at 24 kHz, so nothing above 12 kHz. Run the MMusic client plugin in your
+own game too, and the same jukeboxes send you Opus at 48 kHz: YouTube's own audio, not encoded again. It works on any
+server with MMusic, and there is nothing to set. Other players on the server aren't affected.
+
+Type `/mm codec` to switch between the two while the music plays and hear the difference (`/mm codec opus` or
+`/mm codec adpcm` to choose). It lasts until you leave the world; `Opus` in your own `MMusic.cfg` sets the default.
 
 ## Seek, replay and loop
 
