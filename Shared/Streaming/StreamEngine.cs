@@ -45,64 +45,36 @@ namespace MMusic.Streaming
         private readonly float[] m_mix = new float[AudioFormat.SamplesPerFrame];
         private readonly short[] m_out = new short[AudioFormat.SamplesPerFrame];
 
-        // Client-mod streams: one encoder per (jukebox, channel, protocol), shared by every mod listener in range
-        // whose mod speaks that protocol. Mixed mod versions near one jukebox cost one encoder each.
-        private readonly Dictionary<(long, byte, byte), ModStream> m_modEncoders = new Dictionary<(long, byte, byte), ModStream>();
-        private readonly List<(long, byte, byte)> m_modStale = new List<(long, byte, byte)>();
+        // Client-mod streams: one encoder per (jukebox, channel), shared by every mod listener in range.
+        private readonly Dictionary<(long, byte), ModStream> m_modEncoders = new Dictionary<(long, byte), ModStream>();
+        private readonly List<(long, byte)> m_modStale = new List<(long, byte)>();
         private readonly short[] m_modPcm = new short[AudioFormat.SamplesPerFrame];
-        private readonly byte[] m_modAdpcm = new byte[AudioFormat.SamplesPerFrame / 2];
-        private readonly byte[] m_modBlock = new byte[BlockAdpcm.PayloadBytes(AudioFormat.SamplesPerFrame, 5)];
+        private readonly byte[] m_modBlock = new byte[BlockAdpcm.PayloadBytes(AudioFormat.SamplesPerFrame)];
         private long m_tick;
-        private long m_frame;   // the real-time frame being sent (Loop's clock): the packets' frame trailer
+        private long m_frame;   // the real-time frame being sent (Loop's clock): the packets' frame number
 
         private sealed class ModStream
         {
-            public readonly byte Protocol;
-            public readonly AdpcmEncoder Ima;          // protocol 1
-            public readonly BlockAdpcmEncoder Block;   // protocols 2 and 3
-            public ModStream(byte protocol, int trellis)
-            {
-                Protocol = protocol;
-                if (protocol == ModProtocol.Version) Ima = new AdpcmEncoder(trellis);
-                else Block = new BlockAdpcmEncoder(ModProtocol.BlockBits(protocol));
-            }
+            public readonly BlockAdpcmEncoder Encoder = new BlockAdpcmEncoder();
             public long LastUsed = -1;
             public long PacketTick = -1;
             public byte[] Packet;
         }
 
-        /// <summary>The audio layout to send this listener: the newest its mod decodes that ModCodec allows.</summary>
-        private byte ProtocolFor(ListenerState listener) => ProtocolFor(m_config.ModCodec, listener.ModProtocol);
-
-        public static byte ProtocolFor(ModCodec codec, byte modProtocol)
+        private ModStream GetModStream(long entityId, byte channel)
         {
-            byte allowed = codec == ModCodec.Block5 ? ModProtocol.Block5Version
-                         : codec == ModCodec.Block4 ? ModProtocol.BlockVersion
-                         : ModProtocol.Version;
-            return modProtocol < allowed ? (modProtocol < ModProtocol.Version ? ModProtocol.Version : modProtocol) : allowed;
-        }
-
-        private ModStream GetModStream(long entityId, byte channel, byte protocol)
-        {
-            var key = (entityId, channel, protocol);
+            var key = (entityId, channel);
             if (!m_modEncoders.TryGetValue(key, out ModStream stream))
-                m_modEncoders[key] = stream = new ModStream(protocol, m_config.AdpcmTrellis);
+                m_modEncoders[key] = stream = new ModStream();
             stream.LastUsed = m_tick;
             return stream;
         }
 
-        /// <summary>Encodes m_modPcm (one frame) with the stream's codec into an audio packet.</summary>
+        /// <summary>Encodes m_modPcm (one frame) into an audio packet.</summary>
         private byte[] EncodeModPacket(ModStream stream, long entityId, byte channel, sbyte offsetDm, float range, float volume)
         {
-            if (stream.Block != null)
-            {
-                int bytes = stream.Block.Encode(m_modPcm, m_modPcm.Length, m_modBlock, 0);
-                return ModProtocol.BlockAudioPacket(stream.Protocol, entityId, channel, offsetDm, range, volume, m_modPcm.Length, m_modBlock, bytes, (uint)m_frame);
-            }
-            short predictor = stream.Ima.Predictor;
-            byte index = stream.Ima.Index;
-            stream.Ima.Encode(m_modPcm, m_modPcm.Length, m_modAdpcm, 0);
-            return ModProtocol.AudioPacket(entityId, channel, offsetDm, range, volume, predictor, index, m_modAdpcm, m_modAdpcm.Length, (uint)m_frame);
+            int bytes = stream.Encoder.Encode(m_modPcm, m_modPcm.Length, m_modBlock, 0);
+            return ModProtocol.AudioPacket(entityId, channel, offsetDm, range, volume, (uint)m_frame, m_modBlock, bytes);
         }
 
         public StreamEngine(Config config)
@@ -266,7 +238,7 @@ namespace MMusic.Streaming
                     TestTones.TryRemove(listener.SteamId, out _);
                     return;
                 }
-                ModStream stream = GetModStream(listener.CharacterId, (byte)Channel.Mono, ProtocolFor(listener));
+                ModStream stream = GetModStream(listener.CharacterId, (byte)Channel.Mono);
                 for (int i = 0; i < m_modPcm.Length; i++) m_modPcm[i] = (short)m_mix[i];
                 Outbound.Enqueue(OutboundPacket.Mod(listener.SteamId,
                     EncodeModPacket(stream, listener.CharacterId, (byte)Channel.Mono, 0, 50f, 1f)));
@@ -284,7 +256,7 @@ namespace MMusic.Streaming
 
         private void SendModStream(ListenerState listener, JukeboxState jb, short[] frame, Channel channel, sbyte offsetDm, float range, float personal)
         {
-            ModStream stream = GetModStream(jb.EntityId, (byte)channel, ProtocolFor(listener));
+            ModStream stream = GetModStream(jb.EntityId, (byte)channel);
 
             // Encode once per tick, whoever asks first; everyone else gets the same bytes.
             if (stream.PacketTick != m_tick)

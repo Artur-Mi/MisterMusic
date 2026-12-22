@@ -15,8 +15,8 @@ namespace MMusic
     {
         public const string FileName = "MMusic.cfg";
 
-        // Settings of the removed voice-chat path. Old files still have them.
-        private static readonly string[] Retired = { "OpusBitrate", "FullVolumeFraction", "LocalPlayback", "BlockAdpcm" };
+        // Settings of removed features. Old files still have them.
+        private static readonly string[] Retired = { "OpusBitrate", "FullVolumeFraction", "LocalPlayback", "BlockAdpcm", "AdpcmTrellis", "ModCodec" };
 
         public static Config Load(string path)
         {

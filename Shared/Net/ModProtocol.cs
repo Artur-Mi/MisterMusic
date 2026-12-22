@@ -7,38 +7,26 @@ namespace MMusic.Net
     /// (MyAPIGateway.Multiplayer). The mod has its own copy of these constants: keep them in step.
     /// All integers little-endian, written byte by byte (the mod can't use BitConverter).
     ///
-    /// Hello  (client → server): [0] = 1, [1] = the newest protocol the mod decodes (1, 2 or 3).
-    /// Audio  (server → client): one 60 ms frame of one jukebox channel. [1] says which layout: the newest one both
-    /// the mod and the server's ModCodec setting allow. Bytes [0..14] are the same in all of them.
+    /// One version for everything: plugin and mod must have the same Version. There is no negotiation and no fallback;
+    /// on a mismatch the player is told, and gets nothing else. Any change to a message layout raises Version, here and
+    /// in the mod.
     ///
-    /// Version 1, IMA ADPCM:
+    /// Hello    (client → server, on load and every 30 s): [0] = 1, [1] = the mod's Version.
+    /// HelloAck (server → client, the answer to every Hello): [0] = 7, [1] = the plugin's Version. A mod that never
+    ///   gets one knows the plugin isn't running, rather than "nothing nearby".
+    ///
+    /// Audio  (server → client): one 60 ms frame (1440 samples, 24 kHz mono) of one jukebox channel.
     ///   [0]      2
-    ///   [1]      version
+    ///   [1]      Version
     ///   [2..9]   jukebox entity id (Int64)
     ///   [10]     channel: 0 mono, 1 left, 2 right
     ///   [11]     offset along the jukebox's Left axis, decimetres, signed (negative = its left)
     ///   [12..13] max distance, metres (UInt16): where the client's linear fall-off reaches silence
     ///   [14]     volume, 0..255
-    ///   [15..16] ADPCM predictor at frame start (Int16)
-    ///   [17]     ADPCM step index at frame start
-    ///   [18..19] sample count (UInt16), 24 kHz mono
-    ///   [20..]   ADPCM data, sampleCount / 2 bytes
-    ///
-    /// Versions 2 and 3, block ADPCM with per-packet predictors (Shared/Audio/BlockAdpcm.cs), 4-bit and 5-bit codes:
-    ///   [0..14]  as version 1
-    ///   [15..16] sample count (UInt16), 24 kHz mono, a multiple of 48
-    ///   [17..]   BlockAdpcm payload, BlockAdpcm.PayloadBytes(sampleCount, 4 or 5) bytes
-    ///
-    /// Frame trailer, every version (since 2026-12-21): the 4 bytes after the payload are the engine's frame number
-    /// (UInt32), one per 60 ms on the server's real-time clock, the same for every stream in a tick. The mod places
-    /// each packet on one timeline by it, so the two sides of a stereo pair stay in step whatever the arrival jitter.
-    /// Mods from before it check only that a packet isn't too short, so they ignore it; a mod that finds no trailer
-    /// (an older server) plays packets as they come.
-    ///
-    /// Hello [2], when present: feature bits. 1 = screens (the mod draws now-playing LCDs and sends Control).
-    /// Older mods send 2 bytes and ignore message types they don't know, so they get no screen data.
-    /// ScreensAck (server → client): [0] = 7, [1] = 1, the answer to every Hello with the screens bit. A screen that
-    /// never gets one knows the server's plugin predates screens (or isn't running), rather than "nothing nearby".
+    ///   [15..18] the engine's frame number (UInt32): one per 60 ms on the server's real-time clock, the same for every
+    ///            stream in a tick. The mod places each packet on one timeline by it, so the two sides of a stereo pair
+    ///            stay in step whatever the arrival jitter
+    ///   [19..]   block ADPCM (Shared/Audio/BlockAdpcm.cs), BlockAdpcm.PayloadBytes(1440) bytes
     ///
     /// NowPlaying (server → client, about once a second per session to screen mods within ScreenRange):
     ///   [0]      3
@@ -115,69 +103,30 @@ namespace MMusic.Net
         /// </summary>
         public const long LocalHelloId = 4721301;
         public const long LocalAudioId = 4721302;
-        public const byte Version = 1;          // IMA
-        public const byte BlockVersion = 2;     // block ADPCM, 4-bit codes
-        public const byte Block5Version = 3;    // block ADPCM, 5-bit codes
-
-        /// <summary>Bits per code of a block ADPCM version.</summary>
-        public static int BlockBits(byte version) => version == Block5Version ? 5 : 4;
+        public const byte Version = 4;          // the mod's MusicClient.Version must match
         public const byte Hello = 1;
         public const byte Audio = 2;
         public const byte NowPlaying = 3;
         public const byte Art = 4;
         public const byte Control = 5;
         public const byte Lyrics = 6;
-        public const byte ScreensAck = 7;
+        public const byte HelloAck = 7;
         public const byte Search = 8;       // client → server: search YouTube Music, or open a page
         public const byte Page = 9;         // server → client: the results, in chunks
         public const byte Enqueue = 10;     // client → server: queue a result, or a page's songs
         public const byte InputBlock = 11;  // client → server: the player is typing on a screen; block their controls
         public const byte Notice = 12;      // server → client: a short line for the screen ("Queued: ...")
-        public const byte FeatureScreens = 1;
         public const int ArtHeader = 10;
         public const int ControlLength = 19;
         public const int LyricsHeader = 8;
-        public const int AudioHeader = 20;
-        public const int BlockAudioHeader = 17;
-        public const int FrameTrailer = 4;
+        public const int AudioHeader = 19;
 
         public static byte[] AudioPacket(long entityId, byte channel, sbyte offsetDm, float maxDistance, float volume,
-                                         short predictor, byte index, byte[] adpcm, int adpcmBytes, uint frame)
+                                         uint frame, byte[] payload, int payloadBytes)
         {
-            var p = new byte[AudioHeader + adpcmBytes + FrameTrailer];
-            WriteCommon(p, Version, entityId, channel, offsetDm, maxDistance, volume);
-            p[15] = (byte)predictor;
-            p[16] = (byte)(predictor >> 8);
-            p[17] = index;
-            int samples = adpcmBytes * 2;
-            p[18] = (byte)samples;
-            p[19] = (byte)(samples >> 8);
-            System.Buffer.BlockCopy(adpcm, 0, p, AudioHeader, adpcmBytes);
-            PutFrame(p, AudioHeader + adpcmBytes, frame);
-            return p;
-        }
-
-        public static byte[] BlockAudioPacket(byte version, long entityId, byte channel, sbyte offsetDm, float maxDistance, float volume,
-                                              int samples, byte[] payload, int payloadBytes, uint frame)
-        {
-            var p = new byte[BlockAudioHeader + payloadBytes + FrameTrailer];
-            WriteCommon(p, version, entityId, channel, offsetDm, maxDistance, volume);
-            p[15] = (byte)samples;
-            p[16] = (byte)(samples >> 8);
-            System.Buffer.BlockCopy(payload, 0, p, BlockAudioHeader, payloadBytes);
-            PutFrame(p, BlockAudioHeader + payloadBytes, frame);
-            return p;
-        }
-
-        private static void PutFrame(byte[] p, int at, uint frame)
-        {
-            for (int i = 0; i < 4; i++) p[at + i] = (byte)(frame >> (8 * i));
-        }
-
-        private static void WriteCommon(byte[] p, byte version, long entityId, byte channel, sbyte offsetDm, float maxDistance, float volume)
-        {
+            var p = new byte[AudioHeader + payloadBytes];
             p[0] = Audio;
-            p[1] = version;
+            p[1] = Version;
             for (int i = 0; i < 8; i++) p[2 + i] = (byte)(entityId >> (8 * i));
             p[10] = channel;
             p[11] = (byte)offsetDm;
@@ -185,6 +134,9 @@ namespace MMusic.Net
             p[12] = (byte)dist;
             p[13] = (byte)(dist >> 8);
             p[14] = (byte)(volume <= 0 ? 0 : volume >= 1 ? 255 : (int)(volume * 255));
+            for (int i = 0; i < 4; i++) p[15 + i] = (byte)(frame >> (8 * i));
+            System.Buffer.BlockCopy(payload, 0, p, AudioHeader, payloadBytes);
+            return p;
         }
 
         /// <summary>Same packet with another volume byte (personal "!jb vol"), sharing nothing with the original.</summary>

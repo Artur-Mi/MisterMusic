@@ -43,21 +43,16 @@ namespace MMusicSpeaker
     public partial class MusicClient : MySessionComponentBase
     {
         private const ushort Channel = 47213;
-        private const byte Version = 3;        // newest protocol we decode, sent in Hello: 1 IMA, 2 and 3 block ADPCM
-        private const byte ImaVersion = 1;
-        private const byte Block4Version = 2;  // 4-bit codes
+        private const byte Version = 4;        // must match the plugin's ModProtocol.Version; raised with any layout change
         private const byte Hello = 1;
         private const byte Audio = 2;
-        private const byte Features = 1;       // Hello [2]: 1 = we draw now-playing screens (Screens/)
-        private const int AudioHeader = 20;        // version 1
-        private const int BlockAudioHeader = 17;   // versions 2 and 3
+        private const int AudioHeader = 19;
         private const int HelloEveryTicks = 60 * 30;
         private const int LocalHelloEveryTicks = 60;   // host: every second until the plugin's first audio
         // The host's own game: the plugin hands the same messages over in process (Shared/Net/ModProtocol.cs).
         private const long LocalHelloId = 4721301;    // mod -> plugin
         private const long LocalAudioId = 4721302;    // plugin -> mod
         private const int IdleTicks = 120;     // 2 s without data: stop that stream
-        private const int PrebufferSamples = 3 * 1440;  // 180 ms in our own queue before a stream starts
         private const int MaxQueuedSamples = 15 * 1440;  // drop the oldest beyond 900 ms (after a hitch)
         private const int SpliceSamples = 120;           // 5 ms crossfade where a drop joins the audio
         private const int ChunkSamples = 480;            // 20 ms at 24 kHz
@@ -186,12 +181,12 @@ namespace MMusicSpeaker
 
             if (IsHost)
             {
-                // No plugin on this host (or an old one): nobody answers, and nothing plays.
+                // No plugin on this host: nobody answers, and nothing plays.
                 if (m_tick % (m_gotLocalAudio ? HelloEveryTicks : LocalHelloEveryTicks) == 0)
-                    MyAPIGateway.Utilities.SendModMessage(LocalHelloId, new byte[] { Hello, Version, Features });
+                    MyAPIGateway.Utilities.SendModMessage(LocalHelloId, new byte[] { Hello, Version });
             }
             else if (m_tick % HelloEveryTicks == 0)
-                MyAPIGateway.Multiplayer.SendMessageToServer(Channel, new byte[] { Hello, Version, Features }, true);
+                MyAPIGateway.Multiplayer.SendMessageToServer(Channel, new byte[] { Hello, Version }, true);
             m_tick++;
             Screens.Update();
 
@@ -202,7 +197,7 @@ namespace MMusicSpeaker
                 Heartbeat();
 
             m_updateNow = Stopwatch.GetTimestamp();
-            StartTimedVoices();
+            StartVoices();
             for (int ch = 0; ch < m_streams.Length; ch++)
             {
                 m_remove.Clear();
@@ -243,14 +238,12 @@ namespace MMusicSpeaker
                     case Screens.NowPlayingMsg: Screens.OnNowPlaying(p); return;
                     case Screens.ArtMsg: Screens.OnArt(p); return;
                     case Screens.LyricsMsg: Screens.OnLyrics(p); return;
-                    case Screens.ScreensAckMsg: Screens.ServerHasScreens = true; return;
+                    case Screens.HelloAckMsg: Screens.PluginState = p[1] == Version ? Plugin.Ready : Plugin.WrongVersion; return;
                     case Screens.PageMsg: Screens.OnPage(p); return;
                     case Screens.NoticeMsg: Screens.OnNotice(p); return;
                 }
             }
-            if (!fromServer || p == null || p.Length < BlockAudioHeader || p[0] != Audio || p[1] < ImaVersion || p[1] > Version)
-                return;
-            if (p[1] == ImaVersion && p.Length < AudioHeader)
+            if (!fromServer || p == null || p.Length < AudioHeader || p[0] != Audio || p[1] != Version)
                 return;
 
             long entityId = 0;
@@ -258,6 +251,10 @@ namespace MMusicSpeaker
             int ch = p[10];
             if (ch > 2)
                 return;
+            short[] frame = BlockDecode(p, AudioHeader, FrameSamples);
+            if (frame == null)
+                return;
+            long position = (long)((uint)p[15] | ((uint)p[16] << 8) | ((uint)p[17] << 16) | ((uint)p[18] << 24)) * FrameSamples;
 
             Dictionary<long, Stream> streams = m_streams[ch];
             Stream s;
@@ -270,7 +267,7 @@ namespace MMusicSpeaker
                 int n = m_openAl ? AlSpeakers : XaSpeakers;
                 s = new Stream
                 {
-                    Entity = entity, Speakers = new MyEntity3DSoundEmitter[n], Channel = ch,
+                    Entity = entity, QueueEnd = position, Speakers = new MyEntity3DSoundEmitter[n], Channel = ch,
                     Dry = new float[n], Wet = new float[n], LastDry = new float[n], LastWet = new float[n],
                 };
                 for (int i = 0; i < n; i++)
@@ -281,36 +278,7 @@ namespace MMusicSpeaker
             s.OffsetMetres = (sbyte)p[11] / 10f;
             s.MaxDistance = p[12] | (p[13] << 8);
             s.Volume = p[14] / 255f;
-            short[] frame;
-            int payloadEnd;
-            if (p[1] == ImaVersion)
-            {
-                short predictor = (short)(p[15] | (p[16] << 8));
-                int index = p[17];
-                int samples = p[18] | (p[19] << 8);
-                if (AudioHeader + samples / 2 > p.Length || index > 88)
-                    return;
-                frame = Decode(p, AudioHeader, samples, predictor, index);
-                payloadEnd = AudioHeader + samples / 2;
-            }
-            else
-            {
-                int samples = p[15] | (p[16] << 8);
-                int bits = p[1] == Block4Version ? 4 : 5;
-                frame = BlockDecode(p, BlockAudioHeader, samples, bits);
-                if (frame == null)
-                    return;
-                payloadEnd = BlockAudioHeader + BlockPayloadBytes(samples, bits);
-            }
-            long frameNumber = FrameNumber(p, payloadEnd);
-            if (frameNumber >= 0)
-                EnqueueTimed(s, frame, frameNumber * FrameSamples, Stopwatch.GetTimestamp());
-            else
-            {
-                s.Timed = false;   // a server without frame numbers: play packets as they come
-                s.Pending.Enqueue(frame);
-                s.QueuedSamples += frame.Length;
-            }
+            Enqueue(s, frame, position, Stopwatch.GetTimestamp());
             s.LastData = m_tick;
             if (s.QueuedSamples > MaxQueuedSamples && s.Splice == null)
             {

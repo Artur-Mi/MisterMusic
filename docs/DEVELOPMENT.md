@@ -59,9 +59,10 @@ Both compile from source at launch: a plugin change needs a game or server resta
 - **Partial classes:** `MusicClient`, `Screens` and `NowPlayingScript` are split over several files. Static field
   initializers in different files run in no defined order, so a static field's initializer must not read another
   static field (constants and static methods are fine). New code goes in the file of its concern.
-- **Protocol compatibility.** Players run whatever mod build the Workshop has, servers whatever plugin build they
-  have. A message change must keep the published mod working, or bump the protocol and keep the old path. Layouts
-  are documented in `Shared/Net/ModProtocol.cs`; keep the doc comments in step with the code.
+- **No protocol compatibility before the first public release.** Plugin and mod must have the same `Version`
+  (`ModProtocol.Version`, the mod's `MusicClient.Version`); with another one, the player is told and gets nothing. A
+  message change raises it in both and deletes the old path: no fallbacks for older builds. Revisit at the release:
+  from then on players and servers update at different times. Layouts are documented in `Shared/Net/ModProtocol.cs`; keep the doc comments in step with the code.
 - **Acrux UI Toolkit** has no license: talk to it only through its message protocol, never copy its code.
 - **Lyrics sources:** we copy approaches, not code (Metrolist is GPL-3.0). Don't pose as another app's client.
 - **No loudness normalization by default** (see STATUS, "Open questions").

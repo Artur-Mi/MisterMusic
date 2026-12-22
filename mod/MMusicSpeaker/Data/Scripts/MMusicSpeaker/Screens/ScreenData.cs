@@ -15,6 +15,9 @@ using IngameTextSurface = Sandbox.ModAPI.Ingame.IMyTextSurface;
 
 namespace MMusicSpeaker
 {
+    /// <summary>What the server's plugin answered to the mod's hello.</summary>
+    public enum Plugin { NoAnswer, Ready, WrongVersion }
+
     /// <summary>One jukebox's state, as the server last sent it (NowPlaying message, Shared/Net/ModProtocol.cs).</summary>
     public sealed class NowPlayingState
     {

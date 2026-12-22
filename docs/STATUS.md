@@ -15,13 +15,13 @@ Last updated: 2026-12-21.
 
 **Built in this repo, not published in the mod yet:** now-playing screens, lyrics, screen search, the host
 playing through its own mod (`IsHost`), and the mod's split into files by concern (2026-12-21: a pure move, checked
-in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). A published mod without them still plays music; screens need the new build.
+in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). The Workshop build (`7bdb8ba`) speaks protocol 3 and this plugin protocol 4, so they don't work together: publish the mod with the plugin.
 
 ## Features
 
 | Feature | Built | Seen in game | Open |
 |---|---|---|---|
-| Streaming to the mod (block ADPCM 5-bit, protocol 3) | yes | yes, on a DS and the Pulsar bench | — |
+| Streaming to the mod (block ADPCM 5-bit) | yes | yes, on a DS and the Pulsar bench | — |
 | Spatial sound: walls, doors, corners, vacuum ([SPATIAL-SOUND.md](SPATIAL-SOUND.md)) | yes | yes; closed-door fix confirmed | sloped panels in plain view (`dcc4fa2`): expect `walls=0.0`, no `(seal)` next to a slope |
 | Loud without loss: makeup gain, head shadow, per-ear limiter | yes | on the bench ([results](../tools/audio-test/README.md#results-so-far)) | a listening test; the plugin's 0.707 stereo sides ship with the plugin |
 | Voice leak fix (music went silent after ~18 stream starts); level follows the Game volume | yes | on the bench (25 starts and stops) | — |

@@ -31,7 +31,8 @@ Constraints that a successful build doesn't catch:
 - The loaders compile from source with the game's references only: no NuGet, no unsafe, no Harmony, nothing from
   the csproj. Code must compile for both `net48` and `net10.0`.
 - The mod must pass `semod check`: C# 6, whitelisted APIs only.
-- Message changes must keep the **published** mod working, or bump the protocol and keep the old path.
+- No backward compatibility before the first public release: plugin and mod must have the same protocol `Version`.
+  Raise it in both (`ModProtocol.Version`, `MusicClient.Version`) with any message change, and delete the old path.
 
 ## Testing in the running game
 

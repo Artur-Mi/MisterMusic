@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Sandbox.Game.Entities;
 using Sandbox.ModAPI;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
@@ -9,8 +10,8 @@ namespace MMusicSpeaker
     // MusicClient: one timeline for every stream, from the frame numbers the server puts on its packets.
     public partial class MusicClient
     {
-        // A current server ends every audio packet with its engine's frame number (ModProtocol, "frame trailer"):
-        // frame n of every stream belongs to the same moment. Position p (in samples: frame x FrameSamples + i)
+        // Every audio packet carries its engine's frame number (ModProtocol, Audio [15..18]): frame n of every stream
+        // belongs to the same moment. Position p (in samples: frame x FrameSamples + i)
         // plays at m_timeline + p / SampleRate on this client's Stopwatch, for all streams alike. Each stream submits
         // its samples at their place on it: what comes too late is dropped, what is early waits behind silence.
         //
@@ -19,15 +20,19 @@ namespace MMusicSpeaker
         // land a tick apart). From then on one side played 20 ms behind the other: the same music twice, 20 ms
         // apart, sounds hollow and out of tune, until the stream was stopped and started again.
         private const int FrameSamples = 1440;          // the server's frame: 60 ms at 24 kHz
-        private const int FrameTrailer = 4;             // bytes after the payload: the frame number (UInt32)
         private const double CushionSeconds = 0.18;     // a packet plays this long after the earliest arrivals: the lead and jitter
         private const double LateSeconds = 0.10;        // arriving closer than this to its play time misses the lead: move later
         private const double SlackSeconds = 0.12;       // this much more than the cushion for a whole window: move earlier
         private const double JumpSeconds = 0.5;         // this much more at once (the server's clock resynced): move now
         private const int WindowTicks = 600;            // 10 s
         private const int DryMarginSamples = 384;       // 16 ms: a mixing period (10.7 ms) and some; less lead than this may have run dry
-        private const int MaxGapSamples = 2 * SampleRate;
-        private const int PadSamples = 48;              // the silence every voice starts with (2 ms)   // past this the queue restarts at the packet instead of filling silence
+        private const int MaxGapSamples = 2 * SampleRate;   // past this the queue restarts at the packet instead of filling silence
+        // The silence every voice starts with: 40 ms. It has to last until every stream that started has its music queued
+        // behind it, plus a mixing period (10.67 ms, taken at once). At 2 ms, a period that began before the second
+        // jukebox of a pair got its music ran that side dry, and it resumed a period late.
+        private const int PadSamples = 960;
+        private const int SlowStart = 3;                // a voice start this many times the median: the device was mixing
+        private const int StartTries = 4;
 
         private bool m_hasTimeline;
         private long m_timeline;                        // Stopwatch time at which position 0 plays
@@ -49,19 +54,6 @@ namespace MMusicSpeaker
         {
             long f = Stopwatch.Frequency, q = ticks / f, r = ticks % f;
             return q * SampleRate + r * SampleRate / f;
-        }
-
-        /// <summary>The frame number after the payload, or -1 when the packet has none (a server from before it).</summary>
-        private static long FrameNumber(byte[] p, int payloadEnd)
-        {
-            if (p.Length < payloadEnd + FrameTrailer)
-                return -1;
-            return (long)((uint)p[payloadEnd] | ((uint)p[payloadEnd + 1] << 8) | ((uint)p[payloadEnd + 2] << 16) | ((uint)p[payloadEnd + 3] << 24));
-        }
-
-        private static int BlockPayloadBytes(int samples, int bits)
-        {
-            return BlockHeaderBytes + samples / BlockSamples * (1 + BlockSamples * bits / 8);
         }
 
         /// <summary>Keeps the timeline where the packets can make it: late enough for the lead, not needlessly later.</summary>
@@ -92,17 +84,16 @@ namespace MMusicSpeaker
             }
         }
 
-        /// <summary>A timed packet into the stream's queue, which stays continuous: frames that never came are silence.</summary>
-        private void EnqueueTimed(Stream s, short[] frame, long position, long now)
+        /// <summary>A packet into the stream's queue, which stays continuous: frames that never came are silence.</summary>
+        private void Enqueue(Stream s, short[] frame, long position, long now)
         {
             NoteArrival(position, now);
-            if (!s.Timed || position > s.QueueEnd + MaxGapSamples || position < s.QueueEnd - MaxGapSamples)
+            if (position > s.QueueEnd + MaxGapSamples || position < s.QueueEnd - MaxGapSamples)
             {
-                // The first timed packet, or far from the queue's end (a long pause, a restarted server): start here.
+                // Far from the queue's end (a long pause, a restarted server): start here.
                 s.Pending.Clear();
                 s.QueuedSamples = 0;
                 s.HeadOffset = 0;
-                s.Timed = true;
                 s.QueueEnd = position;
             }
             if (position < s.QueueEnd)
@@ -130,6 +121,9 @@ namespace MMusicSpeaker
         }
 
         private readonly System.Collections.Generic.List<Stream> m_starting = new System.Collections.Generic.List<Stream>();
+        private readonly System.Collections.Generic.List<MyEntity3DSoundEmitter> m_startVoices = new System.Collections.Generic.List<MyEntity3DSoundEmitter>();
+        private readonly System.Collections.Generic.List<long> m_startTimes = new System.Collections.Generic.List<long>();
+        private int m_startRetries;                     // starts done again (debug line)
         private byte[] m_pad;
 
         private void StopVoices(Stream s)
@@ -141,15 +135,13 @@ namespace MMusicSpeaker
         }
 
         /// <summary>
-        /// Before any stream plays: restarts the timed streams whose voices may have run dry, and starts those due,
-        /// all from this update's timestamp and all in one tight loop, speaker by speaker across the streams, each
-        /// voice with a 2 ms silence. The sound device starts a voice on its next mixing period, so voices of a
-        /// stereo pair started with the music mixing of one side in between could land a period (10.7 ms) apart.
+        /// Before any stream plays: restarts the streams whose voices may have run dry, and starts those due,
+        /// all from this update's timestamp and all in one tight loop (StartTogether), each voice with a short silence (PadSamples).
+        /// The sound device starts a voice on its next mixing period, so voices of a stereo pair started with the music
+        /// mixing of one side in between could land a period (10.7 ms) apart.
         /// </summary>
-        private void StartTimedVoices()
+        private void StartVoices()
         {
-            if (!m_hasTimeline)
-                return;
             IMyCamera cam = MyAPIGateway.Session.Camera;
             if (cam == null)
                 return;
@@ -158,7 +150,7 @@ namespace MMusicSpeaker
                 foreach (var kv in m_streams[ch])
                 {
                     Stream s = kv.Value;
-                    if (!s.Timed || s.Entity == null || s.Entity.MarkedForClose || m_tick - s.LastData > IdleTicks)
+                    if (s.Entity == null || s.Entity.MarkedForClose || m_tick - s.LastData > IdleTicks)
                         continue;
                     // The game notices a dry voice only some 20 ms later (OpenAL), and a voice that ran dry resumes
                     // with the next buffer, on the device's next mixing period: up to a period late, unnoticed. So
@@ -174,22 +166,25 @@ namespace MMusicSpeaker
             if (m_pad == null)
                 m_pad = new byte[PadSamples * 2];
             Vector3D camPos = cam.Position;
-            int most = 0;
+            m_startVoices.Clear();
             foreach (Stream s in m_starting)
             {
                 s.Started = true;
                 s.JustStarted = true;
                 s.StartTimestamp = m_updateNow;
                 s.SubmittedSamples = 0;
-                most = System.Math.Max(most, s.Speakers.Length);
+                for (int i = 0; i < s.Speakers.Length; i++)
+                {
+                    s.Speakers[i].SetPosition(camPos + m_dirs[i] * SpeakerDistance);
+                    m_startVoices.Add(s.Speakers[i]);
+                }
             }
-            for (int i = 0; i < most; i++)
-                foreach (Stream s in m_starting)
-                    if (i < s.Speakers.Length)
-                    {
-                        s.Speakers[i].SetPosition(camPos + m_dirs[i] * SpeakerDistance);
-                        s.Speakers[i].PlaySound(m_pad, 1f, VoiceMaxDistance);
-                    }
+            for (int tries = 1; !StartTogether() && tries < StartTries; tries++)
+            {
+                foreach (MyEntity3DSoundEmitter v in m_startVoices)
+                    v.StopSound(true, true, true);
+                m_startRetries++;
+            }
             foreach (Stream s in m_starting)
             {
                 s.SubmittedSamples = PadSamples;
@@ -198,7 +193,34 @@ namespace MMusicSpeaker
         }
 
         /// <summary>
-        /// A timed stream starts its voices only once its first sample is due within the lead, so that the streams of a
+        /// Starts m_startVoices one right after the other. False when a mixing period probably began in between, so that
+        /// the voices after it play a period (10.67 ms) behind the ones before: start them again.
+        ///
+        /// Nothing tells a mod when a voice really starts, but OpenAL makes a start wait while the device is mixing, so a
+        /// period that begins inside the loop shows as one slow call. Measured: a normal call takes 5 us, and in 20 of 20
+        /// starts recorded a period apart one took 28 us or more, against under 15 in 95 % of the others (the rest is the
+        /// system busy elsewhere, and starting again does no harm). The first call is always slow and doesn't count: a
+        /// period that begins before it is the same for all. XAudio2 doesn't wait, so there is nothing to see there.
+        /// </summary>
+        private bool StartTogether()
+        {
+            m_startTimes.Clear();
+            long last = Stopwatch.GetTimestamp();
+            for (int i = 0; i < m_startVoices.Count; i++)
+            {
+                m_startVoices[i].PlaySound(m_pad, 1f, VoiceMaxDistance);
+                long now = Stopwatch.GetTimestamp();
+                if (i > 0) m_startTimes.Add(now - last);
+                last = now;
+            }
+            if (!m_openAl || m_startTimes.Count == 0)
+                return true;
+            m_startTimes.Sort();
+            return m_startTimes[m_startTimes.Count - 1] <= SlowStart * m_startTimes[m_startTimes.Count / 2];
+        }
+
+        /// <summary>
+        /// A stream starts its voices only once its first sample is due within the lead, so that the streams of a
         /// stereo pair start in the same update (one side's first packet may come an update later). Voices started
         /// apart could land in different mixing periods of the device, and the mod can't see where a voice really is:
         /// the pair then played up to a period apart for as long as the voices lasted.
@@ -212,7 +234,7 @@ namespace MMusicSpeaker
         }
 
         /// <summary>
-        /// Before a chunk of a timed stream: drops what's due already, or submits silence until the queue's head is
+        /// Before each chunk: drops what's due already, or submits silence until the queue's head is
         /// due. False when it did either (the caller loops); true when the head is exactly the next sample to submit.
         /// </summary>
         private bool AlignToTimeline(Stream s, int n)

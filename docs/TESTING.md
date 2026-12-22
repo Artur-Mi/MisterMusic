@@ -14,8 +14,9 @@ an offline world is a full bench. Only network loss and jitter, and dedicated-se
 | `MMusic.cfg` | restart the game or server | read at attach |
 
 If a test shows old behaviour, check when the plugin was compiled: Pulsar's `info.log` (`~/Pulsar/Legacy/info.log`
-on a default Linux install) has a "Compiling files for MMusic" line with a time. Screens that say "MMusic plugin out
-of date" mean the plugin didn't answer the mod's hello (ScreensAck): the plugin is older than the mod.
+on a default Linux install) has a "Compiling files for MMusic" line with a time. Screens that say "MMusic
+versions differ" (or a chat line about an older mod or plugin) mean one side wasn't rebuilt after a protocol change:
+restart the game for the plugin, `tools/mod-sync.sh` and reload for the mod. "No MMusic plugin": nothing answered.
 
 ## The bench
 
@@ -42,7 +43,7 @@ Details, scenarios and measured results: [tools/audio-test/README.md](../tools/a
 
 ## In game
 
-- `!jb test`: a 5 s tone from your own character. `!jb debug`: sessions, and who has the mod (with protocol).
+- `!jb test`: a 5 s tone from your own character. `!jb debug`: sessions, and who has the mod.
 - `/mm debug`: one line per stream every 30 ticks in the client log: level (`peak=`, `lim=`), panning, walls, route
   and door state. How to read it: [SPATIAL-SOUND.md, "Reading the debug line"](SPATIAL-SOUND.md#reading-the-debug-line).
 - `/mm mode openal`: native-Linux players (Pulsar LinuxCompat); the mod can't detect it.
@@ -50,7 +51,7 @@ Details, scenarios and measured results: [tools/audio-test/README.md](../tools/a
   compares the mod's timestamps with its own `Stopwatch` is wrong, and wrong by a few samples between streams too;
   call the mod's own helpers by reflection (`MusicClient.Ticks(1.0)` for the frequency, `TicksToSamples`).
 - Logs: client `~/.config/SpaceEngineers/SpaceEngineers_*.log` (newest; grep `[MMusicSpeaker]` and `[MMusic]`).
-  Dedicated server: the instance's log; `has the MMusicSpeaker mod (protocol N) ... <codec>` per player.
+  Dedicated server: the instance's log; `has the MMusicSpeaker mod: sending 3D streams` per player.
 
 ## Touch screens from SeMcp
 

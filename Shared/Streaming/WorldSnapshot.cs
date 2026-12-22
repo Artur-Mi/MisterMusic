@@ -22,8 +22,7 @@ namespace MMusic.Streaming
     {
         public ulong SteamId;
         public Vector3D Position;
-        public bool HasMod;       // runs the MMusicSpeaker client mod: gets per-jukebox ADPCM streams
-        public byte ModProtocol;  // newest audio layout the mod decodes (ModProtocol.Version or BlockVersion)
+        public bool HasMod;       // runs the MMusicSpeaker client mod (this plugin's version): gets per-jukebox ADPCM streams
         public long CharacterId;  // where "!jb test" plays from
     }
 

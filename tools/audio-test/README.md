@@ -144,7 +144,7 @@ MMusicSpeaker mod (`~/SpaceEngineers/Mods/MMusicSpeaker`, not the Workshop one) 
 
 - Mod change: `tools/mod-sync.sh` (copies the mod to the local copy and compiles it), `game.py reload`.
 - Plugin change: `game.py restart` (Pulsar compiles plugins at launch).
-- Settings (`ModCodec`, `ModStereoSpread`, ...): `~/.config/SpaceEngineers/Storage/MMusic.cfg`, then `restart`.
+- Settings (`ModStereoSpread`, `LeadMs`, ...): `~/.config/SpaceEngineers/Storage/MMusic.cfg`, then `restart`.
 
 ## Results so far
 

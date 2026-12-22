@@ -251,7 +251,7 @@ namespace MMusicSpeaker
                   .Append(" target=").Append(directTarget.ToString("0.00")).Append("/").Append(bentTarget.ToString("0.00"))
                   .Append(" route=").Append(((int)bentDistance).ToString()).Append("m peak=").Append(s.Peak.ToString("0.00"))
                   .Append(" lim=").Append(s.LastLimit.ToString("0.00"))
-                  .Append(s.Timed ? " timeline moves=" + m_timelineMoves : " untimed").Append(" restarts=").Append(s.Restarts).Append(" g=");
+                  .Append(" moves=").Append(m_timelineMoves).Append(" restarts=").Append(s.Restarts).Append(" retries=").Append(m_startRetries).Append(" g=");
                 for (int i = 0; i < n; i++)
                     sb.Append((s.Dry[i] + s.Wet[i]).ToString("0.0")).Append(' ');
                 MyAPIGateway.Utilities.ShowNotification(sb.ToString(), 500);
@@ -272,23 +272,9 @@ namespace MMusicSpeaker
                 s.Speakers[i].SetVelocity(velocity);
             }
 
-            // A timed stream's voices are started (and restarted) by StartTimedVoices, before any stream plays.
-            bool timed = s.Timed && m_hasTimeline;
-            if (!timed && s.Started && !s.Speakers[0].IsPlaying)
-            {
-                // Ran dry anyway (a hitch longer than the lead): the voices stopped. Free the ones the game still holds
-                // (it forgets a stopped voice without freeing it), then start over with a fresh cushion.
-                StopVoices(s);
-            }
+            // The voices are started (and restarted) by StartVoices, before any stream plays.
             if (!s.Started)
-            {
-                if (timed || s.QueuedSamples < PrebufferSamples)
-                    return;
-                s.Started = true;
-                s.StartTimestamp = Stopwatch.GetTimestamp();
-                s.SubmittedSamples = 0;
-                s.JustStarted = true;
-            }
+                return;
             if (s.JustStarted)
             {
                 s.JustStarted = false;
@@ -307,7 +293,7 @@ namespace MMusicSpeaker
             bool first = true;
             while (s.SubmittedSamples - played < LeadSamples && s.QueuedSamples > 0)
             {
-                if (timed && !AlignToTimeline(s, n))
+                if (!AlignToTimeline(s, n))
                     continue;
                 if (s.Silent)
                 {
@@ -368,9 +354,8 @@ namespace MMusicSpeaker
 
             // A gap in the data (network, server hitch): silence instead of letting the voices run dry, so they stay
             // the same voices (see Stop). The stream is stopped, and its voices freed, after IdleTicks without data.
-            // On the timeline as far ahead as music (data that comes in replaces silence that hasn't been submitted
-            // yet, and is dropped only once its time has passed); otherwise one chunk, so music resumes sooner.
-            while (s.SubmittedSamples - played < (timed ? LeadSamples : ChunkSamples) && s.QueuedSamples == 0)
+            // As far ahead as music: data comes in earlier than that (CushionSeconds), so none of it is lost to silence.
+            while (s.SubmittedSamples - played < LeadSamples && s.QueuedSamples == 0)
             {
                 for (int i = 0; i < n; i++)
                     s.Speakers[i].PlaySound(SilentChunk, 1f, VoiceMaxDistance);

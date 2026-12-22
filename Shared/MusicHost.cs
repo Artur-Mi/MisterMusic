@@ -46,8 +46,9 @@ namespace MMusic
         private IMyMultiplayer m_modHooked;
         private IMyUtilities m_localModHooked;
         private readonly HashSet<ulong> m_warnedNoMod = new HashSet<ulong>();
-        // Players whose MMusicSpeaker mod said hello (SteamId → mod protocol version)
+        // Players whose MMusicSpeaker mod said hello with this plugin's version (a set; the value means nothing)
         private readonly ConcurrentDictionary<ulong, byte> m_modClients = new ConcurrentDictionary<ulong, byte>();
+        private readonly HashSet<ulong> m_wrongVersion = new HashSet<ulong>();   // said hello with another version, and were told
         private int m_tick;
 
         public MusicHost(Config config)
@@ -114,7 +115,7 @@ namespace MMusic
 
             // Without the mod there's no way to hear the music: say so once per session.
             while (m_engine.NoModNearby.TryDequeue(out ulong id))
-                if (m_warnedNoMod.Add(id))
+                if (!m_wrongVersion.Contains(id) && m_warnedNoMod.Add(id))
                     Commands.Reply(id, "A jukebox is playing music here, but you need the MMusicSpeaker mod to hear it. " +
                                          "Ask the server admin to add Workshop mod 3858541167 to the world, then rejoin.");
         }
@@ -165,6 +166,7 @@ namespace MMusic
             m_localModHooked = null;
             m_modClients.Clear();
             m_warnedNoMod.Clear();
+            m_wrongVersion.Clear();
 
             m_screens?.ReleaseInputBlocks();
             m_engine?.Dispose();
@@ -202,16 +204,27 @@ namespace MMusic
                 if (m_modClients.ContainsKey(sender)) m_screens?.OnClientMessage(sender, data);
                 return;
             }
-            if (data[0] != ModProtocol.Hello)
-                return;
-            bool screens = data.Length >= 3 && (data[2] & ModProtocol.FeatureScreens) != 0;
-            if (screens && m_screens != null)
+            if (data[0] == ModProtocol.Hello && OnHello(sender, data[1]))
+                Log.Info($"{sender} has the MMusicSpeaker mod: sending 3D streams");
+        }
+
+        /// <summary>A player's mod said hello: answers with our version. True the first time it's one we can talk to.</summary>
+        private bool OnHello(ulong steamId, byte version)
+        {
+            SendToMod(steamId, new[] { ModProtocol.HelloAck, ModProtocol.Version });
+            if (version != ModProtocol.Version)
             {
-                m_screens.Clients.Add(sender);
-                SendToMod(sender, new byte[] { ModProtocol.ScreensAck, 1 });
+                if (m_wrongVersion.Add(steamId))
+                {
+                    Log.Info($"{steamId} has MMusicSpeaker protocol {version}, this plugin has {ModProtocol.Version}: sending nothing");
+                    Commands.Reply(steamId, version < ModProtocol.Version
+                        ? "Your MMusicSpeaker mod is older than the server's MMusic plugin, so you won't hear jukeboxes. Rejoin to update the mod."
+                        : "The server's MMusic plugin is older than your MMusicSpeaker mod, so you won't hear jukeboxes. Ask the server admin to update it.");
+                }
+                return false;
             }
-            if (m_modClients.TryAdd(sender, data[1]))
-                Log.Info($"{sender} has the MMusicSpeaker mod (protocol {data[1]}{(screens ? ", screens" : "")}): sending 3D streams, " + CodecName(StreamEngine.ProtocolFor(m_config.ModCodec, data[1])));
+            m_screens?.Clients.Add(steamId);
+            return m_modClients.TryAdd(steamId, 0);
         }
 
         /// <summary>
@@ -232,21 +245,9 @@ namespace MMusic
                 m_screens?.OnClientMessage(local, data);
                 return;
             }
-            if (data[0] != ModProtocol.Hello)
-                return;
-            if (data.Length >= 3 && (data[2] & ModProtocol.FeatureScreens) != 0 && m_screens != null)
-            {
-                m_screens.Clients.Add(local);
-                SendToMod(local, new byte[] { ModProtocol.ScreensAck, 1 });
-            }
-            if (m_modClients.TryAdd(local, data[1]))
-                Log.Info($"The host's own MMusicSpeaker mod (protocol {data[1]}) said hello: the host hears what joining players hear, " +
-                         CodecName(StreamEngine.ProtocolFor(m_config.ModCodec, data[1])));
+            if (data[0] == ModProtocol.Hello && OnHello(local, data[1]))
+                Log.Info("The host's own MMusicSpeaker mod said hello: the host hears what joining players hear");
         }
-
-        private static string CodecName(byte protocol) =>
-            protocol == ModProtocol.Block5Version ? "5-bit block ADPCM"
-            : protocol == ModProtocol.BlockVersion ? "4-bit block ADPCM" : "IMA ADPCM";
 
         // Messages from other players. Fires after the vanilla server has broadcast the message
         // (MyMultiplayerBase.OnChatMessageReceived_Server → OnChatMessage), so "!jb" lines stay visible.
@@ -280,8 +281,7 @@ namespace MMusic
                 {
                     SteamId = p.Id.SteamId,
                     Position = c.PositionComp.GetPosition(),
-                    HasMod = m_modClients.TryGetValue(p.Id.SteamId, out byte protocol),
-                    ModProtocol = protocol,
+                    HasMod = m_modClients.ContainsKey(p.Id.SteamId),
                     CharacterId = c.EntityId,
                 });
             }
@@ -292,6 +292,7 @@ namespace MMusic
                     m_modClients.TryRemove(id, out _);   // left: it says hello again on rejoin
                     m_screens?.Forget(id);
                 }
+            m_wrongVersion.RemoveWhere(id => !online.Contains(id));
 
             var jukeboxes = new List<JukeboxState>();
             foreach (var kv in m_engine.Sessions)

@@ -1,8 +1,5 @@
 namespace MMusic
 {
-    /// <summary>Spike config: hard-coded defaults. Make this XML or PluginSdk-driven later.</summary>
-    public enum ModCodec { Ima, Block4, Block5 }
-
     public sealed class Config
     {
         public string YtDlpPath = "yt-dlp";
@@ -29,20 +26,6 @@ namespace MMusic
         /// (twice the bandwidth). Linked pairs are always one channel per jukebox.
         /// </summary>
         public float ModStereoSpread = 0f;
-
-        /// <summary>
-        /// IMA ADPCM trellis width (for mods older than protocol 2): how many candidate paths the encoder keeps per sample
-        /// (up to 64). 0 or 1 is the plain greedy encoder. Wider is cleaner and costs more CPU per stream.
-        /// </summary>
-        public int AdpcmTrellis = 4;
-
-        /// <summary>
-        /// The best codec to send players with the client mod; each gets the best of it their mod decodes.
-        /// Block5 (default): 5-bit block ADPCM, about 10 dB cleaner than IMA, 129 kbps per stream.
-        /// Block4: 4-bit block ADPCM, about 4 dB cleaner than IMA, 105 kbps. Ima: 96 kbps. Lower it to compare
-        /// by ear, or to save bandwidth.
-        /// </summary>
-        public ModCodec ModCodec = ModCodec.Block5;
 
         /// <summary>
         /// Pulsar host with the MMusicSpeaker mod in the world: true (default) plays the host's music through its own mod,

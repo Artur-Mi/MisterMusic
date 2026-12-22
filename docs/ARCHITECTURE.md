@@ -20,22 +20,24 @@ message layouts are documented at the top of `Shared/Net/ModProtocol.cs`:
 
 | Id | Message | Direction |
 |---|---|---|
-| 1 | Hello: the newest audio protocol the mod decodes, a feature byte (screens) | mod → server |
+| 1 | Hello: the mod's protocol version | mod → server |
 | 2 | Audio: one 60 ms frame of one (jukebox, channel), ADPCM | server → mod |
 | 3 | NowPlaying: a session's track, position, queue, flags | server → mod |
 | 4 | Art: a cover or thumbnail, RGB565, in 4 KB chunks | server → mod |
 | 5 | Control: a screen button (play/pause, skip, stop, volume, play now, replay, loop, seek) | mod → server |
 | 6 | Lyrics: lines, timings, word timings, in chunks | server → mod |
-| 7 | ScreensAck: the answer to a Hello with the screens bit | server → mod |
+| 7 | HelloAck: the answer to a Hello, the plugin's protocol version | server → mod |
 | 8 | Search: a query, or open an artist/album/playlist | mod → server |
 | 9 | Page: search results, in chunks | server → mod |
 | 10 | Enqueue: queue or play a result, or a whole page | mod → server |
 | 11 | InputBlock: the player is typing on a screen | mod → server |
 | 12 | Notice: a short line for the screen | server → mod |
 
-Audio protocols (Hello's [1]): 1 = IMA ADPCM, 2 = block ADPCM 4-bit, 3 = block ADPCM 5-bit (default). Each player
-gets the newest one their mod decodes that `ModCodec` allows. **A change to a message layout must stay readable by
-the published mod**, or bump the protocol and keep the old path.
+**One version, no fallback.** Plugin and mod must have the same protocol `Version` (4), said in Hello and HelloAck.
+Any change to a message layout raises it in both. On a mismatch the server sends that player nothing but a chat line
+saying which side to update, and the mod's screens say the versions differ. Until 2026-12-21 the server negotiated a
+codec per player (IMA, 4-bit and 5-bit block ADPCM) to keep older mods working; that went before the first public
+release, so there is one path to test ([history/ima-adpcm.md](history/ima-adpcm.md)).
 
 ## Data flow
 
@@ -133,23 +135,21 @@ hand.
 **Code:** `mod/MMusicSpeaker` (the mod: `MusicClient.cs`, `Audio/`, `Spatial/`), `Shared/Net/ModProtocol.cs` (message layout),
 `Shared/Audio/` (encoders), `StreamEngine.EmitModStreams`. Each (jukebox, channel) is encoded once per tick
 and the same bytes go to every mod player in range. Every packet carries the ADPCM state, so late joiners and lost
-packets need nothing special. The mod stops a stream after 2 s without data. A single jukebox goes out as one mono channel (`ModStereoSpread = 0`, the default); a
-spread above 0 sends left and right channels that many metres to either side, for twice the bandwidth.
+packets need nothing special. The mod stops a stream after 2 s without data. A single jukebox goes out as one mono
+channel (`ModStereoSpread = 0`, the default); a spread above 0 sends left and right channels that many metres to either side, for twice the bandwidth.
 
-**One timeline for all streams** (`Audio/MusicClient.Timeline.cs`): every audio packet ends with the engine's frame
-number (UInt32, one per 60 ms of the server's real-time clock, the same for every stream in a tick; older mods
-ignore the 4 bytes). The mod maps frame numbers to its own Stopwatch with one offset for all streams, set 180 ms
+**One timeline for all streams** (`Audio/MusicClient.Timeline.cs`): every audio packet carries the engine's frame
+number (UInt32, one per 60 ms of the server's real-time clock, the same for every stream in a tick). The mod maps frame numbers to its own Stopwatch with one offset for all streams, set 180 ms
 after the earliest arrivals (`CushionSeconds`; moved later if a packet comes too close to its time, earlier after
 10 s of needless slack). Each stream's queue is continuous in frame positions: a missing frame (a seek, a pause, a
 lost packet) is silence in its place, and before each 20 ms chunk the mixer drops what is late or pads silence
 until the queue's head is due, so both sides of a stereo pair always submit the same position at the same time.
-Packets without a frame number (an older server) play as they come, with the old 3-frame prebuffer.
 
 The sound device needs two more rules, because the mod can't read where a voice really is:
 - A voice starts on the device's next mixing period (10.67 ms, 512 frames at 48 kHz, OpenAL under LinuxCompat).
-  So a timed stream starts only when its first sample is due (`DueToStart`), and every stream that starts in an
-  update starts in one tight loop before any mixing (`StartTimedVoices`): same timestamp, speaker by speaker
-  across the streams, each voice with 2 ms of silence. Started apart (one side's first packet an update later, or
+  So a stream starts only when its first sample is due (`DueToStart`), and every stream that starts in an
+  update starts in one tight loop before any mixing (`StartVoices`): same timestamp, one voice right
+  after the other, each with 40 ms of silence. Started apart (one side's first packet an update later, or
   one side's mixing in between), the two sides could land a period apart: with the timeline but without this rule,
   4 of 13 fresh starts were out of step.
 - A voice that runs dry resumes with its next buffer, on the next period, and the game notices it stopped only
@@ -157,30 +157,22 @@ The sound device needs two more rules, because the mod can't read where a voice 
   about as long as the 80 ms lead), the stream's voices are restarted as above. During a gap in the data the mixer
   keeps the full lead of silence queued (it was one chunk, less than a frame at 20 fps).
 
-Before this (up to protocol 3 without the trailer), each stream filled gaps with silence and restarted on its own,
+Before this (up to protocol 3), each stream filled gaps with silence and restarted on its own,
 so after a seek or a stall one side of a pair could play 20 or 40 ms (whole chunks), or a few ms, behind the other
 until the stream was stopped: the same music twice, a few ms apart, sounds hollow and out of tune. Measured at the
 pair's centre as a delayed copy between the ears (GCC-PHAT between the recorded channels), OpenAL, game at 20 fps
 or uncapped: with the old mod in 3 of 4 seek runs, and 20 then 40 ms in the one run with stalls (90 to 400 ms).
-Since streams start together: none in 4 seek runs (32 seeks) and 18 fresh starts. The last step, the tight start
-loop, was checked with 2 of those seek runs, 8 of the starts, and 3 runs with 39 stalls of 70 to 300 ms: none.
+Since streams start together: none in 2 seek runs and 5 runs with 53 stalls of 70 to 300 ms.
+
+A start could still leave one side a period (10.67 ms) behind, in 12 of 700 (2026-12-21). Two causes, two fixes:
+- The voices' opening silence was 2 ms, less than the period the device mixes at once. A period that began after the
+  start but before the second jukebox had its music ran that side dry. It is 40 ms now (`PadSamples`).
+- A period could begin inside the start loop. OpenAL makes a start wait while it mixes, so one call takes 28 us or
+  more instead of 5; `StartTogether` sees that and starts all the voices again (up to 4 tries).
+
+With both: 0 of 1400. Measured by reading each source's `SAMPLE_OFFSET` through SeMcp (a mod can't) after the mod's
+own start code, against what the stream submitted. XAudio2 starts don't wait, so only the first fix applies there.
 The 1 kHz tone through seeks: 1000.00 Hz, residual -73 dB, as before.
-
-**Trellis encoding:** `AdpcmTrellis` (default 4) makes the encoder choose each packet's codes to keep the whole
-packet's squared error low, instead of each sample's on its own. It works like ffmpeg's `-trellis`: a pruned Viterbi
-search that keeps that many paths and tries the codes next to the greedy one. Each search starts and ends inside one
-packet, so packets still decode on their own. The output is plain IMA ADPCM, so the mod's decoder doesn't change.
-Measured on test signals, against greedy (`AdpcmTrellis = 0`), per stream per 60 ms frame:
-
-| Width | SNR gain | CPU per frame |
-|---|---|---|
-| 0 (greedy) | 0 | ~0.02–0.04 ms |
-| 2 | +0.5 dB | ~0.12 ms |
-| 4 | +0.7 dB | ~0.28 ms |
-| 8 | +0.9 dB | ~0.75 ms |
-| 16 | +1.0 dB | ~2 ms |
-
-The engine thread pays this once per (jukebox, channel) per tick, whatever the number of listeners.
 
 **Audio before ADPCM** (`TrackDecoder.Filters`): `aresample=24000:resampler=soxr:precision=28` →
 `alimiter=limit=0.95:level=false`. No loudness normalisation for now (removed 2026-12-19): tracks play at their own
@@ -210,15 +202,11 @@ step size follows how fast the signal changes, which is mostly its treble, so bo
 and the noise grow by about as much as the de-emphasis later takes away. The bass gets the extra noise and no cut.
 Tape and FM benefit because their noise doesn't grow with the signal.
 
-**Block ADPCM (protocols 2 and 3, 2026-12-19):** `Shared/Audio/BlockAdpcm.cs`, the mod's `BlockDecode`. Protocol 2
-has 4-bit codes, protocol 3 5-bit codes; the layout is otherwise the same, and the codes are one little-endian bit
-stream per block (at 4 bits that is the low-nibble-first layout protocol 2 shipped with, byte for byte). Each player
-gets the newest protocol their mod says hello with that `ModCodec` allows (`Block5` default, `Block4`, `Ima`); older
-mods keep what they decode, and new mods decode every older protocol from an older server. Each sample is predicted from the
-two before it with Q11 coefficients; 4-bit codes (-8..7) carry the rest in units of the block's scale. Per packet:
+**Block ADPCM (2026-12-19):** `Shared/Audio/BlockAdpcm.cs`, the mod's `BlockDecode`. 5-bit codes, one little-endian
+bit stream per block. (The table also has the two codecs it replaced.) Each sample is predicted from the
+two before it with Q11 coefficients; the codes (-16..15) carry the rest in units of the block's scale. Per packet:
 the two samples before it, 5 computed coefficient pairs (the whole packet and each quarter; 3 more are fixed), then
-per 48 samples one byte (scale, set) and 24 (4-bit) or 30 (5-bit) bytes of codes. Packets: 791 bytes at 4 bits,
-105 kbps per stream; 971 bytes at 5 bits, 129 kbps (IMA: 740 bytes, 96 kbps). The game rejects only *unreliable*
+per 48 samples one byte (scale, set) and 30 bytes of codes. Packets: 973 bytes, about 130 kbps per stream. The game rejects only *unreliable*
 mod messages over 1024 bytes (`MyModAPIHelper.SendMessageTo`); ours are reliable. The encoder tries all 8 sets and the 4 scales around the open-loop guess for each block, decoding as it
 goes. Measured on three real songs through the plugin's ffmpeg chain (left channel):
 
@@ -230,7 +218,7 @@ goes. Measured on three real songs through the plugin's ffmpeg chain (left chann
 
 Weighted for the ear, 4-bit gains 3.7–4.5 dB over IMA and 5-bit another 5.7–5.8 dB. Encoding costs 0.35–0.4 ms per
 stream per frame at either width (IMA + trellis 4: 0.3 ms). For 5-bit, a finer scale table starting at 1 gained
-nothing, so both widths share one. About 1.5 dB of the gain is the extra
+nothing. About 1.5 dB of the gain is the extra
 bits; the rest is the prediction. Tried and left out: smaller blocks (block-16: +1.5 dB more for 15% more
 bandwidth), a trellis on top (+0.5 dB for 9x the CPU), IMA's step adaptation with a second-order predictor (no gain).
 The mod's and the plugin's decoders were checked sample for sample against each other.
@@ -273,16 +261,16 @@ one audio quantum (~10 ms), which sounds like a slight echo between two speakers
 
 Known limits:
 - The whitelist was checked by reading it; the game's own checker only runs when a client loads the mod.
-- About 99 kbps per channel per player: ~200 kbps for a single jukebox in stereo.
+- About 130 kbps per channel per player: ~260 kbps for a single jukebox in stereo.
 
 **Codec:** mods can't load native code, so the client side has to decode in plain C#.
 
 | Option | Bitrate per channel | Quality | Work |
 |---|---|---|---|
 | Raw PCM | 384 kbps | Exact | None. Too heavy for internet players |
-| IMA ADPCM (4-bit), protocol 1 | 96 kbps | Some hiss (26 dB SNR on a test signal, about 0.7 dB better with the default trellis), fine for music in game | Small: about 100 lines on each side |
-| Block ADPCM with per-packet predictors, 4-bit, protocol 2 | 105 kbps | About 4 dB cleaner than IMA + trellis on real music | Small: about 200 lines in the plugin, 50 in the mod |
-| Block ADPCM, 5-bit, protocol 3, **chosen** | 129 kbps | About 10 dB cleaner than IMA + trellis on real music | Same code, wider codes |
+| IMA ADPCM (4-bit), removed | 96 kbps | Some hiss (26 dB SNR on a test signal, about 0.7 dB better with the default trellis), fine for music in game | Small: about 100 lines on each side |
+| Block ADPCM with per-packet predictors, 4-bit, removed | 105 kbps | About 4 dB cleaner than IMA + trellis on real music | Small: about 200 lines in the plugin, 50 in the mod |
+| Block ADPCM, 5-bit, **chosen** | 129 kbps | About 10 dB cleaner than IMA + trellis on real music | Same code, wider codes |
 | Opus via Concentus (managed C# port of libopus) | 64–128 kbps | Best | Large: thousands of lines in the mod, compiled by every client on load. Unknown whether it passes the whitelist |
 
 ## Now-playing screens (2026-12-21)
@@ -290,8 +278,7 @@ Known limits:
 **What:** an LCD script in the mod, "MMusic: Now playing" (`mod/.../Screens/NowPlayingScript.cs`), showing the nearest jukebox's
 cover, title, artist, requester, progress, volume and the next 8 queue entries, with buttons. Server side:
 `Shared/Screens/ScreenSync.cs` (state, covers, buttons) and `CoverArt.cs` (ffmpeg). Messages: `ModProtocol`
-NowPlaying (3), Art (4), Control (5); the mod's Hello gains a feature byte ([2] = 1, screens). Older mods send no
-feature byte and get no screen data; they ignore message types they don't know anyway.
+NowPlaying (3), Art (4), Control (5).
 
 **State:** about once a second per jukebox session, and within 0.25 s of a change (track, pause, queue, volume, cover),
 to every screen mod within `ScreenRange` of either speaker. The position comes from frames the engine actually took

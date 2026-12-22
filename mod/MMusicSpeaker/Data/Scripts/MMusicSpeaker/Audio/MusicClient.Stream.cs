@@ -33,9 +33,7 @@ namespace MMusicSpeaker
             public long StartTimestamp;     // Stopwatch time the voices started
             public long SubmittedSamples;   // per voice since then
             public int LastData;
-            // The shared timeline (MusicClient.Timeline.cs), when the server sends frame numbers: the queue is
-            // continuous, and QueueEnd is the timeline position just after its last sample.
-            public bool Timed;
+            // The queue is continuous on the shared timeline (MusicClient.Timeline.cs): the position after its last sample.
             public long QueueEnd;
             public bool JustStarted;        // voices started this update: the gains start from here, no ramp
             public int Restarts;            // voices restarted after running dry (debug line)

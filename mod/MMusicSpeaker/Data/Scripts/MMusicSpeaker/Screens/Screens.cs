@@ -26,13 +26,13 @@ namespace MMusicSpeaker
         public const byte ArtMsg = 4;
         public const byte ControlMsg = 5;
         public const byte LyricsMsg = 6;
-        public const byte ScreensAckMsg = 7;
+        public const byte HelloAckMsg = 7;
 
         /// <summary>
-        /// The server's plugin answered our hello as one that sends screen data (ScreensAck). False: it predates
-        /// screens, or isn't running, so no screen will ever find a jukebox until it's updated.
+        /// What the server's plugin answered to our hello (HelloAck). NoAnswer: it isn't running. WrongVersion: plugin and
+        /// mod differ, so it sends nothing until one of them is updated.
         /// </summary>
-        public static bool ServerHasScreens;
+        public static Plugin PluginState;
         private const int ArtHeader = 10;
         private const int LyricsHeader = 8;
         private const int MaxLyrics = 8;
@@ -99,12 +99,8 @@ namespace MMusicSpeaker
                     s.QueueTitles[i] = ReadString(p, ref o);
                     s.QueueDurations[i] = ReadUInt16(p, ref o);
                 }
-                if (o + 5 <= p.Length)   // servers without lyrics stop at the queue
-                {
-                    s.LyricsId = (uint)ReadUInt32(p, ref o);
-                    s.LyricsStatus = p[o++];
-                }
-                ServerHasScreens = true;
+                s.LyricsId = (uint)ReadUInt32(p, ref o);
+                s.LyricsStatus = p[o++];
                 s.ReceivedAt = Stopwatch.GetTimestamp();
                 s.ReceivedTick = Tick;
                 States[s.SessionId] = s;
@@ -177,7 +173,7 @@ namespace MMusicSpeaker
             s_lyricsParts.Clear();
             Live.Clear();
             LyricsOffsets.Clear();
-            ServerHasScreens = false;
+            PluginState = Plugin.NoAnswer;
             AcruxRegister = null;
             AcruxUnregister = null;
             AcruxHeartbeat = null;

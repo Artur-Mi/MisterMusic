@@ -3,20 +3,18 @@ using System;
 namespace MMusic.Audio
 {
     /// <summary>
-    /// Block ADPCM with per-packet predictors: protocol 2 with 4-bit codes, protocol 3 with 5-bit codes.
-    /// With the side information, 4.3 or 5.3 bits per sample (105 or 129 kbps at 24 kHz mono, against 96 for IMA).
-    /// On real music, 4-bit is about 4 dB cleaner than IMA with trellis, 5-bit about 10 dB (docs/ARCHITECTURE.md, "Block ADPCM").
+    /// Block ADPCM with 5-bit codes and per-packet predictors. With the side information, 5.3 bits per sample
+    /// (129 kbps at 24 kHz mono). Measurements: docs/ARCHITECTURE.md, "Block ADPCM".
     ///
     /// Each sample is predicted from the two before it, pred = (c1*s1 + c2*s2 + 1024) >> 11 (coefficients in Q11),
-    /// and the code (4-bit: -8..7, 5-bit: -16..15) stores the rest in units of the block's scale. A packet is
+    /// and the code (-16..15) stores the rest in units of the block's scale. A packet is
     /// self-contained:
     ///   [0..1]   s1, the sample before the packet (Int16)
     ///   [2..3]   s2, the one before that (Int16)
     ///   [4..23]  5 coefficient pairs (c1, c2 as Int16), sets 3..7. Sets 0..2 are fixed: no prediction,
     ///            the previous sample, and a fixed second-order curve.
     ///   [24..]   per 48 samples: one byte (scale index high nibble, set low nibble), then the 48 codes as one
-    ///            little-endian bit stream, each code's lowest bit first: 24 bytes at 4 bits (low nibble first),
-    ///            30 bytes at 5 bits.
+    ///            little-endian bit stream, each code's lowest bit first: 30 bytes.
     /// The encoder computes set 3 from the whole packet and sets 4..7 from its quarters, then picks for every block
     /// the set and scale with the least squared error, decoding as it goes so it tracks the decoder exactly.
     /// The mod carries its own copy of the decoder (mod/MMusicSpeaker/.../Audio/MusicClient.Codecs.cs): keep them in step.
@@ -27,9 +25,10 @@ namespace MMusic.Audio
         public const int Sets = 8;
         public const int FixedSets = 3;
         public const int HeaderBytes = 24;
+        public const int Bits = 5;         // per code
 
         /// <summary>Bytes per block: the header byte and the codes.</summary>
-        public static int BlockBytes(int bits) => 1 + BlockSamples * bits / 8;
+        public const int BlockBytes = 1 + BlockSamples * Bits / 8;
 
         public static readonly int[] FixedC1 = { 0, 2048, 3840 };
         public static readonly int[] FixedC2 = { 0, 0, -1792 };
@@ -37,8 +36,8 @@ namespace MMusic.Audio
         /// <summary>Residual units, about 4 dB apart: round(2 * 1024^(i/15)).</summary>
         public static readonly int[] ScaleTable = { 2, 3, 5, 8, 13, 20, 32, 51, 81, 128, 203, 323, 512, 813, 1290, 2048 };
 
-        /// <summary>Bytes for count samples (a multiple of BlockSamples) at bits (4 or 5) per code.</summary>
-        public static int PayloadBytes(int count, int bits) => HeaderBytes + count / BlockSamples * BlockBytes(bits);
+        /// <summary>Bytes for count samples (a multiple of BlockSamples).</summary>
+        public static int PayloadBytes(int count) => HeaderBytes + count / BlockSamples * BlockBytes;
 
         public static int Predict(int c1, int c2, int s1, int s2)
         {
@@ -47,11 +46,11 @@ namespace MMusic.Audio
         }
 
         /// <summary>Reference decoder (the mod has its own copy). False if the payload is malformed.</summary>
-        public static bool Decode(byte[] src, int offset, int count, int bits, short[] dst)
+        public static bool Decode(byte[] src, int offset, int count, short[] dst)
         {
-            if ((bits != 4 && bits != 5) || count % BlockSamples != 0 || offset + PayloadBytes(count, bits) > src.Length)
+            if (count % BlockSamples != 0 || offset + PayloadBytes(count) > src.Length)
                 return false;
-            int mask = (1 << bits) - 1, half = 1 << (bits - 1);
+            const int mask = (1 << Bits) - 1, half = 1 << (Bits - 1);
 
             int s1 = (short)(src[offset] | (src[offset + 1] << 8));
             int s2 = (short)(src[offset + 2] | (src[offset + 3] << 8));
@@ -77,10 +76,10 @@ namespace MMusic.Audio
                 int acc = 0, have = 0;
                 for (int i = 0; i < BlockSamples; i++)
                 {
-                    while (have < bits) { acc |= src[pos++] << have; have += 8; }
+                    while (have < Bits) { acc |= src[pos++] << have; have += 8; }
                     int u = acc & mask;
-                    acc >>= bits;
-                    have -= bits;
+                    acc >>= Bits;
+                    have -= Bits;
                     int code = u >= half ? u - (mask + 1) : u;
                     int v = Predict(k1, k2, s1, s2) + code * scale;
                     v = v > short.MaxValue ? short.MaxValue : v < short.MinValue ? short.MinValue : v;
@@ -99,20 +98,9 @@ namespace MMusic.Audio
         private int m_s1, m_s2;
         private readonly int[] m_c1 = new int[BlockAdpcm.Sets];
         private readonly int[] m_c2 = new int[BlockAdpcm.Sets];
-        private readonly int m_min, m_max;   // code range
+        private const int Max = (1 << (BlockAdpcm.Bits - 1)) - 1, Min = -(1 << (BlockAdpcm.Bits - 1));   // code range
 
-        /// <summary>Bits per code: 4 (protocol 2) or 5 (protocol 3).</summary>
-        public readonly int Bits;
-
-        public BlockAdpcmEncoder(int bits = 4)
-        {
-            if (bits != 4 && bits != 5) throw new ArgumentException("bits must be 4 or 5");
-            Bits = bits;
-            m_max = (1 << (bits - 1)) - 1;
-            m_min = -(1 << (bits - 1));
-        }
-
-        /// <summary>Encodes count samples (a multiple of 48) into BlockAdpcm.PayloadBytes(count, Bits) bytes at dst[offset].</summary>
+        /// <summary>Encodes count samples (a multiple of 48) into BlockAdpcm.PayloadBytes(count) bytes at dst[offset].</summary>
         public int Encode(short[] src, int count, byte[] dst, int offset)
         {
             if (count % BlockAdpcm.BlockSamples != 0)
@@ -153,11 +141,11 @@ namespace MMusic.Audio
 
                 dst[pos++] = (byte)((bestScale << 4) | bestSet);
                 int k1 = m_c1[bestSet], k2 = m_c2[bestSet], scale = BlockAdpcm.ScaleTable[bestScale];
-                int mask = (1 << Bits) - 1, acc = 0, have = 0;
+                int mask = (1 << BlockAdpcm.Bits) - 1, acc = 0, have = 0;
                 for (int i = 0; i < BlockAdpcm.BlockSamples; i++)
                 {
                     acc |= (Quantise(src[b + i], k1, k2, scale) & mask) << have;
-                    have += Bits;
+                    have += BlockAdpcm.Bits;
                     while (have >= 8) { dst[pos++] = (byte)acc; acc >>= 8; have -= 8; }
                 }
             }
@@ -211,7 +199,7 @@ namespace MMusic.Audio
                 s1 = x;
             }
             int si = 0;
-            int levels = 2 * m_max + 1;   // 15 at 4 bits, 31 at 5
+            const int levels = 2 * Max + 1;
             while (si < BlockAdpcm.ScaleTable.Length - 1 && BlockAdpcm.ScaleTable[si] * levels < peak * 2) si++;
             return si;
         }
@@ -219,7 +207,7 @@ namespace MMusic.Audio
         private int Round(int r, int scale)
         {
             int code = r >= 0 ? (r + scale / 2) / scale : -((-r + scale / 2) / scale);
-            return code > m_max ? m_max : code < m_min ? m_min : code;
+            return code > Max ? Max : code < Min ? Min : code;
         }
 
         /// <summary>Second-order linear prediction (autocorrelation, Levinson), coefficients in Q11.</summary>

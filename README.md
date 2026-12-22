@@ -54,13 +54,11 @@ YouTube may block datacenter IPs ("Sign in to confirm you're not a bot"); a home
 | `CommandPrefix` | `!jb` | the chat command prefix |
 | `SearchResults`, `MaxPlaylistEntries`, `MaxTrackSeconds` | 8, 50, 900 | search and queue limits |
 | `RangeMultiplier` | 1.0 | times the jukebox's Range slider |
-| `ModCodec` | `Block5` | the best codec sent (`Block5`, `Block4`, `Ima`); each player gets the best their mod decodes |
 | `ModStereoSpread` | 0 | metres; 0 = one mono source at the jukebox, like vanilla. Above 0, left and right sources to either side (twice the bandwidth) |
 | `HostUsesMod` | true | a Pulsar host plays its own music through its mod, like a joining player |
 | `ScreenRange` | 300 | metres: who gets screen data, and how far a screen may be from its jukebox |
 | `ArtSize` | 128 | cover size in pixels; 0 = no covers |
 | `Lyrics` | true | false = no lyrics lookups |
-| `AdpcmTrellis` | 4 | IMA only; wider is slightly cleaner for more server CPU |
 | `LeadMs`, `PrebufferFrames` | 300, 50 | streaming lead and decode-ahead buffer (60 ms frames) |
 | `SamplesFolder` | empty | a folder whose files `!jb sample <name>` plays, for the test bench |
 

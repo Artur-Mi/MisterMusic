@@ -118,11 +118,13 @@ namespace MMusicSpeaker
             try
             {
                 AddBackground(frame, new Color(m_backgroundColor, 0.66f));
-                if (m_state == null && !Screens.ServerHasScreens)
+                if (m_state == null && Screens.PluginState == Plugin.WrongVersion)
+                    DrawIdle(frame, "MMusic versions differ", "Update the mod and the server's plugin");
+                else if (m_state == null && Screens.PluginState == Plugin.NoAnswer)
                 {
-                    // The mod says hello every 30 s; past 40 s with no answer the plugin predates screens or isn't there.
+                    // The mod says hello every 30 s; past 40 s with no answer the plugin isn't there.
                     if (Screens.Tick < 60 * 40) DrawIdle(frame, "Connecting to MMusic...", "Waiting for the server's plugin");
-                    else DrawIdle(frame, "MMusic plugin out of date", "Restart the game (host) or the server");
+                    else DrawIdle(frame, "No MMusic plugin", "This server or host isn't running it");
                 }
                 else if (m_searchMode && !LyricsOnly) DrawSearch(frame, hover);
                 else if (m_state == null) DrawIdleSearch(frame, "Nothing playing nearby", "Search for something to play", hover);
