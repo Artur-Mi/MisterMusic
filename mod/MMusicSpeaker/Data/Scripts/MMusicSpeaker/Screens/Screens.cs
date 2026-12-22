@@ -47,7 +47,9 @@ namespace MMusicSpeaker
         public const int LyricsLeadMs = 150;
         private const int ArtChunkBytes = 4096;      // every chunk but the last, as the server cuts them
         private const int StateTimeoutTicks = 360;   // the server sends at least once a second
-        private const int MaxCovers = 96;         // covers, and the 32 px thumbs of search results
+        private const int MaxCovers = 24;
+        private const int MaxThumbs = 256;           // the small pictures of search results and queue rows, 4 KB each
+        private const int ThumbSide = 32;
 
         public static readonly Dictionary<long, NowPlayingState> States = new Dictionary<long, NowPlayingState>();
         private static readonly Dictionary<uint, Cover> s_covers = new Dictionary<uint, Cover>();
@@ -91,14 +93,9 @@ namespace MMusicSpeaker
                 s.Uploader = ReadString(p, ref o);
                 s.RequestedBy = ReadString(p, ref o);
                 s.QueueCount = ReadUInt16(p, ref o);
-                int k = p[o++];
-                s.QueueTitles = new string[k];
-                s.QueueDurations = new int[k];
-                for (int i = 0; i < k; i++)
-                {
-                    s.QueueTitles[i] = ReadString(p, ref o);
-                    s.QueueDurations[i] = ReadUInt16(p, ref o);
-                }
+                s.PastCount = ReadUInt16(p, ref o);
+                s.QueueVersion = (uint)ReadUInt32(p, ref o);
+                s.NextTitle = ReadString(p, ref o);
                 s.LyricsId = (uint)ReadUInt32(p, ref o);
                 s.LyricsStatus = p[o++];
                 s.ReceivedAt = Stopwatch.GetTimestamp();
@@ -151,20 +148,19 @@ namespace MMusicSpeaker
         public static void SendControl(byte action, long sessionId, long screenEntityId, int arg)
         {
             if (SendToServer == null) return;
-            var p = new byte[20];
+            var p = new byte[22];
             p[0] = ControlMsg;
             p[1] = action;
             for (int i = 0; i < 8; i++) p[2 + i] = (byte)(sessionId >> (8 * i));
             for (int i = 0; i < 8; i++) p[10 + i] = (byte)(screenEntityId >> (8 * i));
-            arg = Math.Max(0, Math.Min(65535, arg));
-            p[18] = (byte)arg;
-            p[19] = (byte)(arg >> 8);
+            for (int i = 0; i < 4; i++) p[18 + i] = (byte)(arg >> (8 * i));
             SendToServer(p);
         }
 
         public static void Unload()
         {
             UnloadSearch();
+            s_thumbsAsked.Clear();
             foreach (Cover c in s_covers.Values)
                 if (c.Texture != null) c.Texture.Dispose();
             s_covers.Clear();

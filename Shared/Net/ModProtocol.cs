@@ -56,7 +56,9 @@ namespace MMusic.Net
     ///   [20..23] art id (UInt32), 0 = none
     ///   [24]     speaker count n (1, or 2 for a linked pair), then n speaker entity ids (Int64)
     ///   then     title, uploader, requested by: strings
-    ///   then     queue length (UInt16), shown count k, then k entries: title string, duration s (UInt16)
+    ///   then     queue length (UInt16), how many songs heard before this one it remembers (UInt16; 0: none to go back to),
+    ///            queue version (UInt32: goes up with any change to either; see QueueLook for the songs themselves),
+    ///            the next song's title (string)
     ///   then     lyrics id (UInt32, 0 = none yet), lyrics status: 0 off (lyrics disabled, local file, nothing
     ///            playing), 1 looking, 2 found (a Lyrics message with that id follows), 3 none found
     ///   Strings: UInt16 char count, then that many UTF-16 code units (UInt16 each).
@@ -85,8 +87,9 @@ namespace MMusic.Net
     ///   [1]      action (ControlAction)
     ///   [2..9]   session id (Int64)
     ///   [10..17] entity id of the screen's block (Int64): the server checks the player stands at it
-    ///   [18..19] argument (UInt16): PlayNow, queue index; Seek, where in the track, 0..65535 of its length;
-    ///            Volume, 0..100 %
+    ///   [18..21] argument (UInt32): PlayNow and Remove, the entry's id (QueueRows), for PlayNow plus Before if its row was
+    ///            above the song playing; Seek, where in the track,
+    ///            0..65535 of its length; Volume, 0..100 %
     ///
     /// Search (client → server): search YouTube Music, or open a page of it, for a screen's search view.
     ///   [0] 8, [1] 1, [2..9] session id, [10..17] screen entity id (checked as for Control)
@@ -101,14 +104,29 @@ namespace MMusic.Net
     ///            messages (32 px) after the page, as ffmpeg makes them.
     ///
     /// Enqueue (client → server): [0] 10, [1] mode (1 add, 2 play now, 3 add the page's songs, 4 play the page's
-    ///   songs now), [2..9] session id, [10..17] screen entity id, [18..] id (string): a video id from a page the
+    ///   songs now; both plays replace the queue), [2..9] session id, [10..17] screen entity id, [18..] id (string): a video id from a page the
     ///   server sent this player, or that page's id. The server queues only what it found itself.
     ///
     /// InputBlock (client → server): [0] 11, [1] 1 typing / 0 done. The server blocks the player's movement and
     ///   hotkeys (MyVisualScriptLogicProvider.SetPlayerInputBlacklistState only works from the server), and
     ///   unblocks them on 0 or when 5 s pass without a 1 (the client repeats it every 2 s while typing).
     ///
-    /// Notice (server → client): [0] 12, [1] 1, [2..] text (string): what came of an Enqueue, for the screen.
+    /// Notice (server → client): [0] 12, [1] 1, [2..] text (string): what came of an Enqueue or a Control, for the screen.
+    ///
+    /// QueueLook (client → server): the rows a screen has in view: the songs heard before this one, oldest first,
+    ///   this one, then the queued ones. Sent when the player scrolls out of the
+    ///   rows it has, or NowPlaying brings a newer queue version. Answered once, with QueueRows; nothing is remembered.
+    ///   [0] 14, [1] 1, [2..9] session id, [10..11] request id (UInt16), [12..13] first row in view (UInt16),
+    ///   [14] rows in view
+    ///
+    /// QueueRows (server → client): those rows, and a few to either side.
+    ///   [0] 15, [1] 1, [2..9] session id, [10..11] request id, [12..15] queue version (UInt32), [16..17] first row
+    ///   (UInt16), [18] row count, then per row: entry id (UInt32: stays with the song wherever it moves; 0 for the one playing when nothing does), duration s
+    ///   (UInt16), thumb id (UInt32, 0 none), title, uploader (strings)
+    ///
+    /// ThumbsWanted (client → server): the thumbs of queue rows this screen lacks, most wanted first. Replaces the
+    ///   screen's last list; they arrive as Art messages (32 px), as ffmpeg makes them.
+    ///   [0] 16, [1] 1, [2..9] session id, [10..17] screen entity id, [18] count, then the thumb ids (UInt32)
     /// </summary>
     public static class ModProtocol
     {
@@ -128,7 +146,8 @@ namespace MMusic.Net
         /// </summary>
         public const long OpusServiceId = 4721303;
         public const long OpusRequestId = 4721304;
-        public const byte Version = 5;          // the mod's MusicClient.Version must match
+        public const byte Version = 9;          // the mod's MusicClient.Version must match
+        public const uint Before = 0x80000000;  // with an entry id: its row is above the song playing
         public const byte Hello = 1;
         public const byte Audio = 2;
         public const byte NowPlaying = 3;
@@ -142,11 +161,14 @@ namespace MMusic.Net
         public const byte InputBlock = 11;  // client → server: the player is typing on a screen; block their controls
         public const byte Notice = 12;      // server → client: a short line for the screen ("Queued: ...")
         public const byte OpusAudio = 13;   // server → client: Audio for players who take Opus
+        public const byte QueueLook = 14;    // client → server: the part of the queue a screen shows
+        public const byte QueueRows = 15;    // server → client: the songs there
+        public const byte ThumbsWanted = 16; // client → server: thumbs of queue rows the client lacks
         public const byte HelloTakesOpus = 1;
         public const int OpusHeader = 22;
         public const int OpusSpeakerBytes = 13;
         public const int ArtHeader = 10;
-        public const int ControlLength = 19;
+        public const int ControlLength = 22;
         public const int LyricsHeader = 8;
         public const int AudioHeader = 19;
 
@@ -230,6 +252,7 @@ namespace MMusic.Net
         }
 
         public static int ReadUInt16(byte[] p, int o) => p[o] | p[o + 1] << 8;
+        public static uint ReadUInt32(byte[] p, int o) => (uint)(p[o] | p[o + 1] << 8 | p[o + 2] << 16 | p[o + 3] << 24);
 
         /// <summary>A PutString string at <paramref name="o"/>, which moves past it; null when it runs past the end.</summary>
         public static string ReadString(byte[] p, ref int o, int maxChars)
@@ -263,5 +286,9 @@ namespace MMusic.Net
         Replay = 7,   // the track heard from its start, or the last one once the queue ran out
         Loop = 8,     // off → the queue → this track → off
         Seek = 9,
+        Back = 10,    // the song before this one; this one comes next
+        Shuffle = 11, // the queue, once
+        Clear = 12,   // the queue; the song playing goes on
+        Remove = 13,  // one song from the queue
     }
 }

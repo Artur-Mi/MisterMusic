@@ -16,11 +16,11 @@ How the repo is laid out, how to build and load it, and the rules the code lives
 | `Shared/Media/` | `yt-dlp` search/resolve, `AudioCache`, `TrackDecoder` (ffmpeg: PCM and Opus), `OggOpusReader`, `MiniJson`, HTTP |
 | `Shared/Audio/` | `AudioFormat` (frame layout, gains), block ADPCM (`BlockAdpcm`), `MediaFrame` (one frame: PCM and Opus packets) |
 | `Shared/Net/` | `ModProtocol` (every mod message layout), `LocalSink` (host playback without the mod) |
-| `Shared/Screens/` | `ScreenSync` (now-playing state, buttons, search), `CoverArt`, `LyricsFinder`, `MusicSearch` |
+| `Shared/Screens/` | `ScreenSync` (now-playing state, buttons; + `.Search`, `.Queue`), `CoverArt`, `LyricsFinder`, `MusicSearch` |
 | `mod/MMusicSpeaker/.../MMusicSpeaker/` | the client mod, partial classes by concern. `MusicClient.cs`: session, messages, update loop |
 | `.../Audio/` | `MusicClient.Stream` (one stream's state), `.Mixer` (chunks, low-pass, limiter), `.Panning` (virtual speakers, ears, fall-off), `.Timeline` (one clock for all streams, voice starts), `.Codecs` (ADPCM decoder), `.Opus` (the plugin's offer, `/mm codec`) |
 | `.../Spatial/` | `MusicClient.Vacuum`, `.Walls` (ray, doors, sealed faces), `.Route` (corners, breadcrumbs), `.SoundMap` (distance field) |
-| `.../Screens/` | `ScreenData`, `Screens` (+ `.Covers`, `.Acrux`, `.Lyrics`: what the server sends), `NowPlayingScript` (+ `.Pointer`, `.Lyrics`, `.Drawing`: the LCD scripts), `SearchView` |
+| `.../Screens/` | `ScreenData`, `Screens` (+ `.Covers`, `.Acrux`, `.Lyrics`, `.Queue`: what the server sends), `NowPlayingScript` (+ `.Pointer`, `.Lyrics`, `.Queue`, `.Drawing`: the LCD scripts), `SearchView` |
 | `MMusicClient.xml`, `MMusicServer.xml` | PluginHub / MagnetarHub manifests (`SourceDirectories`: entry project + `Shared`) |
 | `tools/audio-test/` | the in-game measurement bench ([README](../tools/audio-test/README.md)) |
 | `tools/lyrics-test/` | the lyrics lookup outside the game |

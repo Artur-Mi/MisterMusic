@@ -25,7 +25,7 @@ namespace MMusic.Screens
         private const int CheckEveryTicks = 15;
         private const int ChunkBytes = 4096;          // covers and lyrics
         private const int ChunkEveryTicks = 2;        // spread them over a few ticks: they share the line with the audio
-        private const int MaxQueueShown = 8;
+        private const int NextSettleTicks = 180;      // the next song's cover and lyrics are fetched once it has been next this long
         private const double ControlReach = 8;        // metres from the screen's block a player may press its buttons
 
         private readonly Config m_config;
@@ -49,6 +49,8 @@ namespace MMusic.Screens
         {
             public byte[] Signature;   // the state without its position: a change means "send now"
             public int LastSent = -100000;
+            public QueueEntry Next;    // the first in the queue, and since when
+            public int NextSince;
         }
 
         /// <summary>A cover or lyrics on its way to one client: Header, then chunk index and count, then the chunk.</summary>
@@ -75,6 +77,7 @@ namespace MMusic.Screens
             Clients.Remove(steamId);
             m_sent.Remove(steamId);
             ForgetSearch(steamId);
+            ForgetQueue(steamId);
             m_jobs.RemoveAll(j => j.SteamId == steamId);
         }
 
@@ -82,9 +85,11 @@ namespace MMusic.Screens
         public void Update(IReadOnlyList<ListenerState> listeners)
         {
             m_tick++;
+            m_listeners = listeners;
             if (m_tick % ChunkEveryTicks == 0)
                 SendChunks();
             UpdateSearch();
+            UpdateThumbs();
             if (m_tick % CheckEveryTicks != 0 || Clients.Count == 0)
                 return;
 
@@ -98,20 +103,26 @@ namespace MMusic.Screens
                 if (primary == null) continue;
                 MyJukebox secondary = m_links.TryGet(sessionId, out var pair) ? Live(pair.Secondary) : null;
 
-                Track track = session.Playing ?? session.Current;
-                CoverImage cover = m_art.Get(track);
-                List<Track> queue = session.QueueSnapshot();
-                LyricsDoc lyrics = m_lyrics.Get(track, out byte lyricsStatus);
-                if (queue.Count > 0)
-                {
-                    m_art.Get(queue[0]);   // fetch the next one's cover and lyrics ahead
-                    m_lyrics.Get(queue[0], out _);
-                }
-
-                byte[] state = Build(sessionId, session, track, cover, lyrics, lyricsStatus, queue, primary, secondary, out int positionOffset);
-
                 if (!m_sessions.TryGetValue(sessionId, out SessionScreen screen))
                     m_sessions[sessionId] = screen = new SessionScreen();
+
+                QueueView view = session.View();
+                Track track = view.Now?.Track;
+                CoverImage cover = m_art.Get(track);
+                LyricsDoc lyrics = m_lyrics.Get(track, out byte lyricsStatus);
+                QueueEntry next = view.Next.Count > 0 ? view.Next[0] : null;
+                if (next != screen.Next)
+                {
+                    screen.Next = next;
+                    screen.NextSince = m_tick;
+                }
+                else if (next != null && m_tick - screen.NextSince >= NextSettleTicks)   // not for each of a few shuffles in a row
+                {
+                    m_art.Get(next.Track);   // fetch the next one's cover and lyrics ahead
+                    m_lyrics.Get(next.Track, out _);
+                }
+
+                byte[] state = Build(sessionId, session, view, cover, lyrics, lyricsStatus, primary, secondary, out int positionOffset);
                 bool changed = screen.Signature == null || !SameExcept(screen.Signature, state, positionOffset, 4);
                 if (!changed && m_tick - screen.LastSent < StateEveryTicks) continue;
                 screen.Signature = state;
@@ -146,10 +157,10 @@ namespace MMusic.Screens
             }
         }
 
-        private static byte[] Build(long sessionId, JukeboxSession session, Track track, CoverImage cover, LyricsDoc lyrics,
-                                    byte lyricsStatus, List<Track> queue, MyJukebox primary, MyJukebox secondary,
-                                    out int positionOffset)
+        private static byte[] Build(long sessionId, JukeboxSession session, QueueView view, CoverImage cover, LyricsDoc lyrics,
+                                    byte lyricsStatus, MyJukebox primary, MyJukebox secondary, out int positionOffset)
         {
+            Track track = view.Now?.Track;
             var b = new List<byte>(256) { ModProtocol.NowPlaying, 1 };
             ModProtocol.PutInt64(b, sessionId);
             byte flags = 0;
@@ -171,14 +182,10 @@ namespace MMusic.Screens
             ModProtocol.PutString(b, track?.Title, 160);
             ModProtocol.PutString(b, track?.Uploader, 80);
             ModProtocol.PutString(b, track?.RequestedBy, 40);
-            ModProtocol.PutUInt16(b, Math.Min(queue.Count, ushort.MaxValue));
-            int shown = Math.Min(queue.Count, MaxQueueShown);
-            b.Add((byte)shown);
-            for (int i = 0; i < shown; i++)
-            {
-                ModProtocol.PutString(b, queue[i].Title, 100);
-                ModProtocol.PutUInt16(b, Math.Max(0, Math.Min(queue[i].DurationSeconds, ushort.MaxValue)));
-            }
+            ModProtocol.PutUInt16(b, Math.Min(view.Next.Count, ushort.MaxValue));
+            ModProtocol.PutUInt16(b, view.Past.Count);
+            ModProtocol.PutUInt32(b, view.Version);
+            ModProtocol.PutString(b, view.Next.Count > 0 ? view.Next[0].Track.Title : null, 100);
             ModProtocol.PutUInt32(b, lyrics?.Id ?? 0);
             b.Add(lyricsStatus);
             return b.ToArray();
@@ -203,7 +210,11 @@ namespace MMusic.Screens
 
         private void QueueArt(ulong steamId, CoverImage image)
         {
-            if (!FirstTime(steamId, image.Id)) return;
+            if (FirstTime(steamId, image.Id)) SendArt(steamId, image);
+        }
+
+        private void SendArt(ulong steamId, CoverImage image)
+        {
             var h = new List<byte>(8) { ModProtocol.Art, 1 };
             ModProtocol.PutUInt32(h, image.Id);
             ModProtocol.PutUInt16(h, image.Side);
@@ -265,7 +276,7 @@ namespace MMusic.Screens
             var action = (ControlAction)p[1];
             long sessionId = ModProtocol.ReadInt64(p, 2);
             long screenId = ModProtocol.ReadInt64(p, 10);
-            int arg = p.Length >= 20 ? p[18] | p[19] << 8 : 0;
+            uint arg = ModProtocol.ReadUInt32(p, 18);
 
             DateTime now = DateTime.UtcNow;
             if (m_lastControl.TryGetValue(steamId, out DateTime last) && (now - last).TotalMilliseconds < 150) return;
@@ -278,25 +289,38 @@ namespace MMusic.Screens
             switch (action)
             {
                 case ControlAction.PlayPause:
-                    if (session.Playing != null || session.Current != null) session.Paused = !session.Paused;
+                    if (session.View().Now != null) session.Paused = !session.Paused;
                     break;
                 case ControlAction.Skip: session.Skip(); break;
                 case ControlAction.Stop: session.Stop(); break;
                 case ControlAction.Volume: sound.Volume = Math.Min(100, arg) / 100f; break;
-                case ControlAction.PlayNow: session.PlayNow(arg); break;
+                // By the entry's id: the queue may have moved since that screen was drawn. One that has left it is ignored.
+                case ControlAction.PlayNow:
+                    if (!session.JumpTo((int)(arg & ~ModProtocol.Before), (arg & ModProtocol.Before) != 0)) { Notice(steamId, "That song has left the queue"); return; }
+                    break;
+                case ControlAction.Remove:
+                {
+                    Track removed = session.Remove((int)arg);
+                    Notice(steamId, removed != null ? "Removed: " + removed.Title : "That song has left the queue");
+                    if (removed == null) return;
+                    break;
+                }
+                case ControlAction.Back: if (!session.Back()) return; break;
+                case ControlAction.Shuffle: session.Shuffle(); Notice(steamId, "Shuffled"); break;
+                case ControlAction.Clear: session.Clear(); Notice(steamId, "Queue cleared"); break;
                 case ControlAction.Replay: session.Replay(); break;
                 case ControlAction.Loop: session.CycleLoop(); break;
                 case ControlAction.Seek:
                 {
                     Track t = session.Playing;
                     if (t == null || t.DurationSeconds <= 0) return;
-                    session.Seek((int)(arg / 65535.0 * t.DurationSeconds * 1000));
+                    session.Seek((int)(Math.Min(65535, arg) / 65535.0 * t.DurationSeconds * 1000));
                     break;
                 }
                 default: return;
             }
             if (m_sessions.TryGetValue(sessionId, out SessionScreen s)) s.Signature = null;   // show the result right away
-            Log.Info($"{player.DisplayName} ({steamId}) pressed {action}{(action == ControlAction.PlayNow || action == ControlAction.Volume || action == ControlAction.Seek ? " " + arg : "")} on a screen for {primary.DisplayNameText} [{sessionId}]");
+            Log.Info($"{player.DisplayName} ({steamId}) pressed {action}{(action == ControlAction.PlayNow || action == ControlAction.Remove || action == ControlAction.Volume || action == ControlAction.Seek ? " " + arg : "")} on a screen for {primary.DisplayNameText} [{sessionId}]");
         }
 
         /// <summary>

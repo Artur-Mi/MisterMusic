@@ -20,7 +20,6 @@ namespace MMusicSpeaker
     {
         /// <summary>True for "MMusic: Lyrics": the whole screen is lyrics.</summary>
         protected bool LyricsOnly;
-        private bool m_showLyrics;
         private uint m_lyricsShown;
         private int m_lyricsScroll;   // rows scrolled by hand, plain lyrics only
         private const int LyricsScrollMs = 350;
@@ -290,9 +289,7 @@ namespace MMusicSpeaker
         /// </summary>
         public void Animate()
         {
-            if (!m_animate || m_modBlock == null || m_modBlock.MarkedForClose) return;
-            var camera = MyAPIGateway.Session != null ? MyAPIGateway.Session.Camera : null;
-            if (camera == null || Vector3D.DistanceSquared(camera.Position, m_modBlock.GetPosition()) > AnimateRange * AnimateRange) return;
+            if (!m_animate || m_modBlock == null || m_modBlock.MarkedForClose || !CameraWithin(AnimateRange)) return;
             SafeDraw();
         }
     }

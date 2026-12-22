@@ -16,18 +16,19 @@ using IngameTextSurface = Sandbox.ModAPI.Ingame.IMyTextSurface;
 namespace MMusicSpeaker
 {
     /// <summary>
-    /// "MMusic: Now playing", an LCD script: the nearest jukebox's cover, title, progress and queue, with buttons
-    /// (play/pause, skip, stop, lyrics, volume) and tap-to-play on the queue. The lyrics button swaps the queue for the
-    /// song's lyrics. Clicks come from Acrux UI's pointer API; without that mod the screen only shows. Pick it in any
-    /// LCD's (or the jukebox's own screen's) content settings.
+    /// "MMusic: Now playing", an LCD script: the nearest jukebox's cover, title and progress, with buttons. The queue and
+    /// the lyrics open as a panel in the lower part of the screen, one at a time, and the player moves up. Clicks come from
+    /// Acrux UI's pointer API; without that mod the screen only shows. Pick it in any LCD's (or the jukebox's own screen's)
+    /// content settings.
     /// </summary>
     [MyTextSurfaceScript("MMusicNowPlaying", "MMusic: Now playing")]
     public partial class NowPlayingScript : MyTSSCommon
     {
         private const string Font = "White";
-        private const byte ActPlayPause = 1, ActSkip = 2, ActStop = 3, ActVolume = 4, ActPlayNow = 6, ActReplay = 7, ActLoop = 8, ActSeek = 9;
+        private const byte ActPlayPause = 1, ActSkip = 2, ActStop = 3, ActVolume = 4, ActPlayNow = 6, ActReplay = 7, ActLoop = 8, ActSeek = 9,
+                           ActGoBack = 10, ActShuffle = 11, ActClearAll = 12, ActRemove = 13;
         // Buttons that change only this screen, never sent to the server
-        private const byte LocalActions = 100, ActLyrics = 100, ActEarlier = 101, ActLater = 102;
+        private const byte LocalActions = 97, ActQueue = 97, ActClearQueue = 98, ActScroll = 99, ActLyrics = 100, ActEarlier = 101, ActLater = 102;
         private const int OffsetStepMs = 500;
 
         private readonly Sandbox.ModAPI.IMyTextSurface m_modSurface;
@@ -51,7 +52,7 @@ namespace MMusicSpeaker
             public RectangleF Rect;
             public byte Action;
             public int Arg;
-            public RectangleF Track;   // a slider (seek, volume): the bar the value is read from; Width 0 for a button
+            public RectangleF Track;   // a slider (seek, volume, scroll): the bar the value is read from; Width 0 for a button
         }
 
         public override ScriptUpdate NeedsUpdate { get { return ScriptUpdate.Update10; } }
@@ -174,6 +175,31 @@ namespace MMusicSpeaker
                 Text(frame, "Touch controls need the Acrux UI Toolkit mod", new Vector2(c.X, m_view.Bottom - u * 0.08f), u * 0.035f, Dim(0.5f), TextAlignment.CENTER, m_view.Width * 0.9f);
         }
 
+        /// <summary>What a now-playing screen shows under the player.</summary>
+        private enum Panel : byte { None, Queue, Lyrics }
+
+        private Panel m_panel;         // as last chosen with the buttons
+        private bool m_panelChosen;
+
+        /// <summary>
+        /// The panel that's open. Until someone picks one: the lyrics when nothing is queued, else the queue if there's no
+        /// touch to open it with, else none.
+        /// </summary>
+        private Panel ShownPanel(NowPlayingState s)
+        {
+            Panel p = m_panelChosen ? m_panel
+                    : s.QueueCount == 0 ? (s.LyricsStatus == 2 ? Panel.Lyrics : Panel.None)
+                    : Screens.HasAcrux ? Panel.None : Panel.Queue;
+            return p == Panel.Lyrics && s.LyricsStatus == 0 ? Panel.None : p;
+        }
+
+        /// <summary>A panel's button opens it in place of the other one, or closes it.</summary>
+        private void TogglePanel(Panel panel)
+        {
+            m_panel = ShownPanel(m_state) == panel ? Panel.None : panel;
+            m_panelChosen = true;
+        }
+
         private void DrawPlayer(MySpriteDrawFrame frame, int hover)
         {
             NowPlayingState s = m_state;
@@ -181,27 +207,38 @@ namespace MMusicSpeaker
             float u = Math.Min(w, h);
             float pad = u * 0.04f;
             bool wide = w / h >= 1.5f;
+            Panel panel = ShownPanel(s);
+            bool open = panel != Panel.None;
 
-            RectangleF art, text, controls, queue;
+            // Wide screens have the title and controls beside the cover, others the controls across, under both. With a
+            // panel open the player keeps the top of the screen, or on a very flat one (a corner LCD) the left half.
+            RectangleF art, text, controls, lower = new RectangleF(0, 0, 0, 0), next = lower;
             if (wide)
             {
-                float a = Math.Min(h - 2 * pad, w * 0.34f);
-                art = new RectangleF(m_view.X + pad, m_view.Y + (h - a) / 2, a, a);
-                float rx = art.Right + pad, rw = m_view.Right - pad - rx;
-                float qw = rw >= h * 1.5f ? rw * 0.42f : 0;
-                float iw = rw - (qw > 0 ? qw + pad : 0);
-                text = new RectangleF(rx, m_view.Y + pad, iw, (h - 2 * pad) * 0.56f);
-                controls = new RectangleF(rx, text.Bottom, iw, m_view.Bottom - pad - text.Bottom);
-                queue = qw > 0 ? new RectangleF(rx + iw + pad, m_view.Y + pad, qw, h - 2 * pad) : new RectangleF(0, 0, 0, 0);
+                bool flat = open && w / h >= 2.4f;
+                float pw = flat ? w * 0.5f - pad * 0.5f : w;
+                float ph = open && !flat ? h * 0.33f : h - 2 * pad;
+                float a = Math.Min(ph, pw * 0.34f);
+                art = new RectangleF(m_view.X + pad, m_view.Y + pad + (ph - a) / 2, a, a);
+                float rx = art.Right + pad, rw = m_view.X + pw - pad - rx;
+                text = new RectangleF(rx, m_view.Y + pad, rw, ph * (open ? 0.48f : 0.52f));
+                float nh = open || ph < 200 ? 0 : NextHeight(u);   // a corner LCD needs the room for its buttons
+                controls = new RectangleF(rx, text.Bottom, rw, m_view.Y + pad + ph - text.Bottom - (nh > 0 ? nh + pad * 0.5f : 0));
+                if (nh > 0) next = new RectangleF(rx, controls.Bottom + pad * 0.5f, rw, nh);
+                if (flat) lower = new RectangleF(m_view.X + pw, m_view.Y + pad, w - pw - pad, h - 2 * pad);
+                else if (open) lower = new RectangleF(m_view.X + pad, m_view.Y + 2 * pad + ph, w - 2 * pad, h - 3 * pad - ph);
             }
             else
             {
-                float a = Math.Min(w * 0.4f, h * 0.36f);
-                art = new RectangleF(m_view.X + pad, m_view.Y + pad, a, a);
+                float a = open ? Math.Min(w * 0.3f, h * 0.2f) : Math.Min(w * 0.5f, h * 0.5f);
+                float ch = open ? u * 0.155f : u * 0.2f;
+                float nh = NextHeight(u);
+                float top = open ? m_view.Y + pad : m_view.Y + Math.Max(pad, (h - a - ch - nh - 2 * pad) / 2);
+                art = new RectangleF(m_view.X + pad, top, a, a);
                 text = new RectangleF(art.Right + pad, art.Y, m_view.Right - pad - art.Right - pad, a);
-                float ch = Math.Min(h * 0.22f, u * 0.24f);
                 controls = new RectangleF(m_view.X + pad, art.Bottom + pad * 0.5f, w - 2 * pad, ch);
-                queue = new RectangleF(m_view.X + pad, controls.Bottom + pad * 0.5f, w - 2 * pad, m_view.Bottom - pad - controls.Bottom - pad * 0.5f);
+                if (!open) next = new RectangleF(m_view.X + pad, controls.Bottom + pad * 0.5f, w - 2 * pad, nh);
+                else lower = new RectangleF(m_view.X + pad, controls.Bottom + pad * 0.3f, w - 2 * pad, m_view.Bottom - pad - controls.Bottom - pad * 0.3f);
             }
 
             // Cover
@@ -214,37 +251,30 @@ namespace MMusicSpeaker
                 DrawNote(frame, Inflate(art, -art.Width * 0.22f), Dim(0.45f));
             }
 
-            // The way to the search view, top right; the title keeps clear of it.
+            // The way to the search view, top right; what's under it keeps clear.
             float sb = Math.Max(16f, u * 0.085f);
-            AddButton(frame, new RectangleF(m_view.Right - pad * 0.5f - sb, m_view.Y + pad * 0.5f, sb, sb), ActSearchMode, 0, "search", hover);
-            if (text.Right > m_view.Right - pad * 0.5f - sb - pad * 0.3f)
-                text = new RectangleF(text.X, text.Y, m_view.Right - pad * 0.5f - sb - pad * 0.3f - text.X, text.Height);
+            var search = new RectangleF(m_view.Right - pad * 0.5f - sb, m_view.Y + pad * 0.5f, sb, sb);
+            AddButton(frame, search, ActSearchMode, 0, "search", hover);
+            float clear = search.X - pad * 0.3f;
+            if (text.Right > clear && text.Y < search.Bottom) text = new RectangleF(text.X, text.Y, clear - text.X, text.Height);
 
-            // Lyrics replace the queue when asked for, and on their own when there's no queue to show.
-            bool lyricsHere = s.LyricsStatus != 0 && (m_showLyrics || s.QueueCount == 0);
-            bool lyricsInText = m_showLyrics && s.LyricsStatus != 0 && queue.Width <= 0;   // wide, too narrow for the queue column
-            if (lyricsInText)
-                DrawLyrics(frame, s, text, hover, Math.Max(14f, Math.Min(text.Height / 5f, u * 0.09f)));
-            else
-                DrawTitle(frame, s, text);
-
-            // The lyrics button switches between two things: the queue and the lyrics, or (no room for a queue column)
-            // the title and the lyrics. With nothing queued the lyrics are up anyway, so there's nothing to switch.
-            bool toggle = s.LyricsStatus != 0 && (queue.Width <= 0 || s.QueueCount > 0);
-            DrawControls(frame, s, controls, hover, toggle);
-
-            // Up next, or the lyrics
-            if (queue.Width > 0 && queue.Height > 20)
+            DrawTitle(frame, s, text, open);
+            DrawControls(frame, s, controls, hover, panel);
+            if (next.Width > 0 && s.QueueCount > 0) DrawNext(frame, s, next, hover);
+            if (lower.Height <= 20) return;
+            if (panel == Panel.Lyrics) DrawLyrics(frame, s, lower, hover, Math.Max(14f, u * 0.075f));
+            else if (panel == Panel.Queue)
             {
-                if (lyricsHere) DrawLyrics(frame, s, queue, hover, Math.Max(14f, u * 0.075f));
-                else DrawQueue(frame, s, queue, hover, wide);
+                // Beside the player it reaches the top right corner, where the search button is.
+                if (lower.Y < search.Bottom) lower = new RectangleF(lower.X, lower.Y, clear - lower.X, lower.Height);
+                DrawQueue(frame, s, lower, hover);
             }
         }
 
-        private void DrawTitle(MySpriteDrawFrame frame, NowPlayingState s, RectangleF text)
+        private void DrawTitle(MySpriteDrawFrame frame, NowPlayingState s, RectangleF text, bool compact)
         {
-            // Title (two lines), artist, who asked for it
-            float th = Math.Min(text.Height * 0.2f, text.Width * 0.11f);
+            // Title (two lines), artist, who asked for it (not when compact)
+            float th = compact ? Math.Min(text.Height * 0.26f, text.Width * 0.085f) : Math.Min(text.Height * 0.2f, text.Width * 0.135f);
             string title = string.IsNullOrEmpty(s.Title) ? "Loading..." : s.Title;
             string line2;
             string line1 = SplitLine(title, text.Width, th, out line2);
@@ -259,11 +289,11 @@ namespace MMusicSpeaker
             float sh = th * 0.72f;
             Text(frame, s.Uploader, new Vector2(text.X, y + th * 0.15f), sh, Dim(0.8f), TextAlignment.LEFT, text.Width);
             y += sh * 1.3f + th * 0.15f;
-            if (!string.IsNullOrEmpty(s.RequestedBy))
+            if (!compact && !string.IsNullOrEmpty(s.RequestedBy))
                 Text(frame, "Requested by " + s.RequestedBy, new Vector2(text.X, y), sh * 0.85f, Dim(0.6f), TextAlignment.LEFT, text.Width);
         }
 
-        private void DrawControls(MySpriteDrawFrame frame, NowPlayingState s, RectangleF controls, int hover, bool lyricsButton)
+        private void DrawControls(MySpriteDrawFrame frame, NowPlayingState s, RectangleF controls, int hover, Panel panel)
         {
             int tick = Screens.Tick;
 
@@ -286,32 +316,35 @@ namespace MMusicSpeaker
             }
             bool seekHot = seekIndex >= 0 && (seekIndex == hover || seeking);
             DrawBar(frame, bar, ratio, seekHot, seekHot || seeking);
-            float tt = controls.Height * 0.14f;
+            float tt = Math.Max(controls.Height * 0.14f, Math.Min(m_view.Width, m_view.Height) * 0.03f);
             long shown = seeking || m_pendingSeek >= 0 ? (long)(ratio * durMs) : now;
             Text(frame, Time(shown) + (s.Paused ? "  paused" : ""), new Vector2(controls.X, barY + barH), tt, Dim(0.75f), TextAlignment.LEFT, controls.Width * 0.6f);
             if (durMs > 0)
                 Text(frame, Time(durMs), new Vector2(controls.Right, barY + barH), tt, Dim(0.75f), TextAlignment.RIGHT, controls.Width * 0.4f);
 
-            // Buttons: replay, play/pause, skip, stop, loop, (lyrics) on the left; the volume slider on the right.
-            // Widths in button heights: 1 + 1.3 + 1 + 1 + 1 (+ 1) with 0.25 between, 0.5 before the slider, 3.5 for it.
-            // The button height is what makes all of that fit the width.
-            float units = 1 + 1.3f + 1 + 1 + 1 + 0.25f * 4 + 0.5f + 3.5f + (lyricsButton ? 1.25f : 0);
+            // Buttons: back, play/pause, skip, stop, replay, loop, queue, (lyrics) on the left; the volume slider on the right.
+            // Widths in button heights: 1.3 for play/pause and 1 for the others with 0.2 between, 0.4 before the
+            // slider, 2.8 for it. The button height is what makes all of that fit the width.
+            bool lyrics = s.LyricsStatus != 0;
+            float units = 1.3f + 6 + 0.2f * 6 + 0.4f + 2.8f + (lyrics ? 1.2f : 0);
             float by = barY + barH + tt * 1.25f;
             float bh = Math.Min(controls.Bottom - by, controls.Width / units);
             if (bh > 8)
             {
-                float gap = bh * 0.25f;
+                float step = bh * 1.2f;
                 float x = controls.X;
-                AddButton(frame, new RectangleF(x, by, bh, bh), ActReplay, 0, "replay", hover); x += bh + gap;
-                AddButton(frame, new RectangleF(x, by, bh * 1.3f, bh), ActPlayPause, 0, s.Paused || !s.Playing ? "play" : "pause", hover); x += bh * 1.3f + gap;
-                AddButton(frame, new RectangleF(x, by, bh, bh), ActSkip, 0, "skip", hover); x += bh + gap;
-                AddButton(frame, new RectangleF(x, by, bh, bh), ActStop, 0, "stop", hover); x += bh + gap;
-                AddButton(frame, new RectangleF(x, by, bh, bh), ActLoop, 0, s.LoopOne ? "loop1" : s.LoopAll ? "loop" : "loopoff", hover); x += bh + gap;
-                if (lyricsButton)
-                    AddButton(frame, new RectangleF(x, by, bh, bh), ActLyrics, 0, m_showLyrics ? "queue" : "lyrics", hover);
+                AddButton(frame, new RectangleF(x, by, bh, bh), ActGoBack, 0, s.PastCount > 0 ? "previous" : "noprevious", hover); x += step;
+                AddButton(frame, new RectangleF(x, by, bh * 1.3f, bh), ActPlayPause, 0, s.Paused || !s.Playing ? "play" : "pause", hover); x += step + bh * 0.3f;
+                AddButton(frame, new RectangleF(x, by, bh, bh), ActSkip, 0, "skip", hover); x += step;
+                AddButton(frame, new RectangleF(x, by, bh, bh), ActStop, 0, "stop", hover); x += step;
+                AddButton(frame, new RectangleF(x, by, bh, bh), ActReplay, 0, "replay", hover); x += step;
+                AddButton(frame, new RectangleF(x, by, bh, bh), ActLoop, 0, s.LoopOne ? "loop1" : s.LoopAll ? "loop" : "loopoff", hover, s.LoopOne || s.LoopAll); x += step;
+                AddButton(frame, new RectangleF(x, by, bh, bh), ActQueue, 0, "queue", hover, panel == Panel.Queue); x += step;
+                if (lyrics)
+                    AddButton(frame, new RectangleF(x, by, bh, bh), ActLyrics, 0, "lyrics", hover, panel == Panel.Lyrics);
 
                 // Volume: a speaker, the bar, the percentage under it. Tap or drag.
-                var vol = new RectangleF(controls.Right - bh * 3.5f, by, bh * 3.5f, bh);
+                var vol = new RectangleF(controls.Right - bh * 2.8f, by, bh * 2.8f, bh);
                 bool dragging = m_dragAction == ActVolume;
                 if (m_pendingVolume >= 0 && (tick > m_pendingVolumeUntil || Math.Abs(s.Volume - m_pendingVolume) < 0.006f)) m_pendingVolume = -1;
                 float v = dragging ? m_drag : m_pendingVolume >= 0 ? m_pendingVolume : s.Volume;
@@ -357,44 +390,13 @@ namespace MMusicSpeaker
             if (volume > 0.5f) frame.Add(Sprite("SquareSimple", c + new Vector2(s * 0.48f, 0), new Vector2(s * 0.08f, s * 0.58f), color));
         }
 
-        private void DrawQueue(MySpriteDrawFrame frame, NowPlayingState s, RectangleF r, int hover, bool wide)
-        {
-            float u = Math.Min(m_view.Width, m_view.Height);
-            float rh = Math.Max(14f, u * 0.075f);
-            float hh = rh * 0.8f;
-            string header = s.QueueCount == 0 ? "Queue empty" : "Up next  (" + s.QueueCount + ")";
-            Text(frame, header, new Vector2(r.X, r.Y), hh * 0.75f, Dim(0.65f), TextAlignment.LEFT, r.Width);
-            float y = r.Y + hh;
-            int shown = 0;
-            for (int i = 0; i < s.QueueTitles.Length; i++)
-            {
-                if (y + rh > r.Bottom) break;
-                var row = new RectangleF(r.X, y, r.Width, rh * 0.92f);
-                int index = m_buttons.Count;
-                m_buttons.Add(new Button { Rect = row, Action = ActPlayNow, Arg = i });
-                bool hot = index == hover || index == m_pressed || index == m_flashButton && Screens.Tick < m_flashUntil;
-                frame.Add(Sprite("SquareSimple", row.Center, row.Size, hot ? Dim(0.3f) : Dim(0.1f)));
-                float ts = rh * 0.5f;
-                string dur = s.QueueDurations[i] > 0 ? Time(s.QueueDurations[i] * 1000L) : "";
-                float dw = dur.Length > 0 ? Measure(dur, ts) + rh * 0.3f : 0;
-                Text(frame, (i + 1) + ". " + s.QueueTitles[i], new Vector2(row.X + rh * 0.2f, row.Y + (row.Height - ts * 1.4f) / 2), ts, m_foregroundColor, TextAlignment.LEFT, row.Width - dw - rh * 0.4f);
-                if (dur.Length > 0)
-                    Text(frame, dur, new Vector2(row.Right - rh * 0.2f, row.Y + (row.Height - ts * 1.4f) / 2), ts, Dim(0.65f), TextAlignment.RIGHT, dw);
-                y += rh;
-                shown++;
-            }
-            int more = s.QueueCount - shown;
-            if (more > 0 && y + hh <= r.Bottom + hh * 0.2f)
-                Text(frame, "+ " + more + " more", new Vector2(r.X, y), hh * 0.65f, Dim(0.55f), TextAlignment.LEFT, r.Width);
-        }
-
-        private void AddButton(MySpriteDrawFrame frame, RectangleF r, byte action, int arg, string icon, int hover)
+        private void AddButton(MySpriteDrawFrame frame, RectangleF r, byte action, int arg, string icon, int hover, bool on = false)
         {
             int index = m_buttons.Count;
             m_buttons.Add(new Button { Rect = r, Action = action, Arg = arg });
             bool down = index == m_pressed;
             bool hot = index == hover || index == m_flashButton && Screens.Tick < m_flashUntil;
-            Color bg = down ? m_foregroundColor : hot ? Dim(0.4f) : Dim(0.18f);
+            Color bg = down ? m_foregroundColor : hot ? Fill(on ? 0.6f : 0.4f) : Fill(on ? 0.48f : 0.2f);
             Color fg = down ? m_backgroundColor : m_foregroundColor;
             frame.Add(Sprite("SquareSimple", r.Center, r.Size, bg));
             float s = r.Height * 0.42f;
@@ -444,16 +446,23 @@ namespace MMusicSpeaker
                             frame.Add(Sprite("SquareSimple", c + new Vector2(kx, (row - 1) * s * 0.3f), new Vector2(kw2, s * 0.18f), fg));
                         }
                     break;
-                case "replay":   // back to the start: a bar and a triangle pointing left
-                    frame.Add(Sprite("SquareSimple", c - new Vector2(s * 0.42f, 0), new Vector2(s * 0.16f, s * 0.85f), fg));
-                    frame.Add(Rotated("Triangle", c + new Vector2(s * 0.12f, 0), new Vector2(s * 0.85f, s * 0.85f), fg, -MathHelper.PiOver2));
+                case "previous": // skip, the other way round; dim with no song to go back to
+                case "noprevious":
+                {
+                    Color pc = icon == "noprevious" ? Faded(fg, 0.25f) : fg;
+                    frame.Add(Sprite("SquareSimple", c - new Vector2(s * 0.42f, 0), new Vector2(s * 0.16f, s * 0.85f), pc));
+                    frame.Add(Rotated("Triangle", c + new Vector2(s * 0.12f, 0), new Vector2(s * 0.85f, s * 0.85f), pc, -MathHelper.PiOver2));
+                    break;
+                }
+                case "replay":   // once more from the start: a ring with an arrowhead pointing back
+                    frame.Add(Sprite("CircleHollow", c, new Vector2(s * 1.05f, s * 1.05f), fg));
+                    frame.Add(Rotated("Triangle", c + new Vector2(-s * 0.1f, -s * 0.48f), new Vector2(s * 0.45f, s * 0.45f), fg, -MathHelper.PiOver2));
                     break;
                 case "loop":
                 case "loop1":
                 case "loopoff":  // a loop: a hollow rounded box with an arrowhead on its top edge; dim while off
                 {
-                    Color lc = icon == "loopoff" ? new Color(fg, 0.4f) : fg;
-                    if (icon != "loopoff" && !down) frame.Add(Sprite("SquareSimple", r.Center, r.Size, Dim(hot ? 0.55f : 0.38f)));
+                    Color lc = icon == "loopoff" ? Faded(fg, 0.4f) : fg;
                     frame.Add(Sprite("SquareHollow", c, new Vector2(s * 1.05f, s * 0.7f), lc));
                     frame.Add(Rotated("Triangle", c + new Vector2(s * 0.12f, -s * 0.35f), new Vector2(s * 0.34f, s * 0.34f), lc, MathHelper.PiOver2));
                     if (icon == "loop1")

@@ -15,7 +15,7 @@ Last updated: 2026-12-21.
 
 **Built in this repo, not published in the mod yet:** now-playing screens, lyrics, screen search, the host
 playing through its own mod (`IsHost`), and the mod's split into files by concern (2026-12-21: a pure move, checked
-in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). The Workshop build (`7bdb8ba`) speaks protocol 3 and this plugin protocol 5, so they don't work together: publish the mod with the plugin.
+in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). The Workshop build (`7bdb8ba`) speaks protocol 3 and this plugin protocol 9, so they don't work together: publish the mod with the plugin.
 
 ## Features
 
@@ -29,9 +29,12 @@ in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spo
 | Voice leak fix (music went silent after ~18 stream starts); level follows the Game volume | yes | on the bench (25 starts and stops) | — |
 | Host plays through its own mod (`HostUsesMod`) | yes | yes | mod side unpublished |
 | Chat commands once per world load (handler leak fix) | yes | yes | — |
-| Now-playing screens (cover, title, progress, queue, buttons) | yes | yes, 3x3 LCD | square/wide/corner panels; jukebox's own screen across track changes |
+| Now-playing screens (cover, title, progress, queue, buttons) | yes | yes, 3x3 and wide LCD | small (cockpit) screens; a flat corner LCD, laid out but not looked at straight on; screens without Acrux; jukebox's own screen across track changes |
+| Queue: back, shuffle, remove, clear, by chat and on the screen; the queue as a panel with thumbs, any length, songs heard before above it; a play from search replaces the queue ([ARCHITECTURE.md](ARCHITECTURE.md#the-queue-on-the-screen)) | yes | on the Pulsar bench, 3x3 and wide LCD, 59 queued songs: scrolled to the end, every button pressed through the script's own pointer handlers, all chat commands; 85 random taps with every drawn row checked on every frame, also with the rows arriving 8 and 20 ticks late | a person's clicks and mouse wheel through Acrux; a player on a dedicated server; plugin and mod unpublished |
 | Lyrics: synced lines, word timings (BetterLyrics) | yes | yes | the DS reaching music.youtube.com and lrclib.net; `HeardDelayMs` if every song runs early or late |
 | Seek, replay, loop, volume slider | yes | yes | — |
+| The next track downloaded ahead, all jukeboxes in one line of downloads ([ARCHITECTURE.md](ARCHITECTURE.md#the-next-track-ahead-and-one-line-of-downloads)) | yes | on the Pulsar bench, two uncached songs: 5.1 s from the end of one to the start of the next before, none now; a skip to a downloaded one 4.1 s before, 0.05 s now | the limits with several jukeboxes and a failing yt-dlp, seen only outside the game (fake yt-dlp) |
+| The two tracks after the next one looked up ahead, so several skips in a row are quick | yes | on the Pulsar bench, 3 skips in a row 1.5 s apart, 40 s into a song: at most 0.66 s of silence | — |
 | Screen search (YouTube Music) | yes | yes, with the screen's own keyboard | typing on the real keyboard; the input block from a DS; wheel scrolling of results |
 | Stereo pairs | yes | yes (pause/resume cycles, levels within 2 dB) | links are kept in memory only, lost on restart |
 | Stereo pairs stay in step after seeks and stalls (frame numbers on packets, one timeline in the mod) | yes | on the Pulsar bench, OpenAL ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-mmusicspeaker)) | XAudio2 mode; a DS client over the network (jitter); plugin and mod unpublished |
@@ -56,9 +59,9 @@ in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spo
   seat, cryo), playback under a slow simulation and high ping, YouTube from a datacenter IP (may need yt-dlp
   cookies or a PO token), and scale (20+ players, several jukeboxes).
 - Persistent stereo links and queues; per-player rate limits and permissions; Magnetar PluginSdk commands.
+- Settings in Quasar's own configuration page instead of only `MMusic.cfg`, the download limits (`TracksAhead`,
+  `MaxDownloads`, `AheadPauseSeconds`, `DownloadBackoffSeconds`) among them.
 - Korean (Hangul) lyrics and chat: [research/korean-text.md](research/korean-text.md).
-- **The next track isn't downloaded ahead** (only its cover and lyrics are). Its download starts about 3 s before the
-  current one ends, and yt-dlp takes longer than that: 7 s of silence between two songs on the bench.
 - `run.py pair` and `run.py watch` haven't been run with a stereo pair.
 - `tools/audio-test/gen-samples.sh` doesn't make `lr-swap` and `tone1k-long`, which some results used.
 - Spatial sound's own list: [SPATIAL-SOUND.md, "Known limits"](SPATIAL-SOUND.md#known-limits-and-open-questions).

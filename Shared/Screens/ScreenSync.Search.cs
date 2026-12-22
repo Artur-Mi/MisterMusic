@@ -61,7 +61,7 @@ namespace MMusic.Screens
             "MAIN_MENU",
         };
 
-        /// <summary>Any message from a client's screens: Control, Search, Enqueue, InputBlock.</summary>
+        /// <summary>Any message from a client's screens: Control, Search, Enqueue, InputBlock, QueueLook, ThumbsWanted.</summary>
         public void OnClientMessage(ulong steamId, byte[] p)
         {
             if (p == null || p.Length < 2) return;
@@ -71,6 +71,8 @@ namespace MMusic.Screens
                 case ModProtocol.Search: OnSearch(steamId, p); break;
                 case ModProtocol.Enqueue: OnEnqueue(steamId, p); break;
                 case ModProtocol.InputBlock: OnInputBlock(steamId, p[1] != 0); break;
+                case ModProtocol.QueueLook: OnQueueLook(steamId, p); break;
+                case ModProtocol.ThumbsWanted: OnThumbsWanted(steamId, p); break;
             }
         }
 
@@ -232,7 +234,7 @@ namespace MMusic.Screens
                 foreach (Track tr in tracks) tr.RequestedBy = requester;
                 long session = m_links.SessionIdFor(again.EntityId);
                 JukeboxSession js = m_engine.GetOrCreateSession(session);
-                if (now2) js.PlayNowTracks(tracks); else js.Enqueue(tracks);
+                if (now2) js.PlayInstead(tracks); else js.Enqueue(tracks);
                 if (m_sessions.TryGetValue(session, out SessionScreen sc)) sc.Signature = null;
                 Log.Info($"{requester} ({steamId}) {(now2 ? "played" : "queued")} {tracks.Count} track(s) from a screen at {again.DisplayNameText} [{again.EntityId}]");
                 Notice(steamId, (now2 ? "Playing: " : "Queued: ") + (tracks.Count == 1 ? tracks[0].Title : tracks.Count + " songs"));
@@ -365,10 +367,7 @@ namespace MMusic.Screens
                         if (img == null) continue;
                         if (kv.Value.ThumbsSent.Count > 2000) kv.Value.ThumbsSent.Clear();
                         if (!kv.Value.ThumbsSent.Add(img.Id)) continue;
-                        var h = new List<byte>(8) { ModProtocol.Art, 1 };
-                        ModProtocol.PutUInt32(h, img.Id);
-                        ModProtocol.PutUInt16(h, img.Side);
-                        m_jobs.Add(new ChunkJob { SteamId = kv.Key, Header = h.ToArray(), Data = img.Rgb565 });
+                        SendArt(kv.Key, img);
                     }
                 }
             if (m_blockedUntil.Count > 0 && m_tick % 30 == 0)

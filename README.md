@@ -62,6 +62,8 @@ YouTube may block datacenter IPs ("Sign in to confirm you're not a bot"); a home
 | `ScreenRange` | 300 | metres: who gets screen data, and how far a screen may be from its jukebox |
 | `ArtSize` | 128 | cover size in pixels; 0 = no covers |
 | `Lyrics` | true | false = no lyrics lookups |
+| `TracksAhead` | 3 | queued songs each jukebox prepares: the next one downloaded, the others looked up |
+| `MaxDownloads`, `AheadPauseSeconds`, `DownloadBackoffSeconds` | 3, 10, 60 | go easy on YouTube, all jukeboxes together: downloads at once, pause between downloads or lookups of queued songs, wait after failures |
 | `LeadMs`, `PrebufferFrames` | 300, 50 | streaming lead and decode-ahead buffer (60 ms frames) |
 | `SamplesFolder` | empty | a folder whose files `!jb sample <name>` plays, for the test bench |
 
@@ -85,6 +87,16 @@ replaying start from the file in about a second, without asking YouTube again. L
 seek. Replay with nothing playing plays the last track again. Loop the queue and a finished (or skipped) track goes
 to the back of the queue; loop the track and it plays again until you skip it.
 
+## The queue
+
+- `back` goes to the song before; the one it interrupts comes next. Each jukebox remembers its last 200 songs. At the
+  first one, back does nothing. After the queue has run out, it plays the last song.
+- `shuffle` mixes the queued songs once. Songs added later go to the end as always.
+- `remove <n>` takes a song out, by its number in `queue`. `clear` empties the queue. The song playing goes on after
+  either; `stop` ends it and empties the queue.
+- With the queue looping, back takes the song from the end of the queue, so none is there twice. With one song looping,
+  back and skip move to another song, and that one loops.
+
 ## Volume
 
 With the MMusicSpeaker mod, the music follows your **Game** volume in the audio options (the world sound
@@ -93,21 +105,29 @@ mods can't see the game's live volume, only the saved setting.
 
 ## Commands
 
-`!jb search <text>` · `play <n|url|text>` · `playlist <url>` · `pause` · `resume` · `skip` · `stop` · `replay` · `seek <m:ss>` · `loop [off|all|one]` · `queue` · `vol <0-100>` ·
+`!jb search <text>` · `play <n|url|text>` · `playlist <url>` · `pause` · `resume` · `skip` · `back` · `stop` · `replay` · `seek <m:ss>` ·
+`loop [off|all|one]` · `queue [page]` · `shuffle` · `remove <n>` · `clear` · `vol <0-100>` ·
 `mute` · `unmute` · `test` · `link` · `unlink` · `swap` · `debug`
 
 ### Now-playing screens
 
-Any LCD can show a jukebox's cover, title, progress and queue: in the LCD's settings set **Content** to *Script* and
+Any LCD can show a jukebox's cover, title, progress, queue and lyrics: in the LCD's settings set **Content** to *Script* and
 pick **MMusic: Now playing**. The jukebox's own screen works too. A screen shows the nearest jukebox on its grid
 (else the nearest within 50 m).
 
 With the **Acrux UI Toolkit** mod (Workshop 3841029557) in the world, the screen is a touch screen: look at it and
-left-click replay, play/pause, skip, stop, loop (off, the queue, this track), or a queue entry to play it now. Tap
+left-click back, play/pause, skip, stop, replay, loop (off, the queue, this track), queue or lyrics. Tap
 or drag the progress bar to seek, and the volume slider to set the jukebox's volume. The server checks the player stands
 at the screen and may use the jukebox. Without Acrux the screen only shows. Acrux UI Toolkit is a required item of the
 MMusicSpeaker Workshop item, so the server adds it with the mod (dedicated servers: `AutodetectDependencies`, on by
 default).
+
+Under the player, below **Next**, is the next song, and how many more wait. Tap it, or the queue button, to open the
+queue: the player moves up and gets smaller, and the queue takes the lower part of the screen (the right half of a
+very flat one, like a corner LCD). The song playing is highlighted, with every queued one below it. Scroll up for the
+ones played before, dimmed, the last 200. Scroll with the mouse wheel or the bar on the right. Tap any song to go on
+from there: the order stays, only the highlight moves. The **×** removes a queued one. **Shuffle** and **Clear** are
+on top; Clear asks for a second tap. Without Acrux the queue is always open.
 
 Covers: the video's YouTube thumbnail, centre-cropped to a square (the album art, for YouTube Music tracks), fetched
 by the server's ffmpeg and sent once per track (128 px, RGB565, 32 KB). Local samples use their embedded cover.
@@ -118,18 +138,18 @@ end the track.
 #### Search on the screen
 
 With Acrux, a screen also searches YouTube Music. Tap the magnifier at the top right of the player (or **Search** on
-an idle screen). The player shrinks to a bar at the bottom: cover, title, play/pause and skip; tap the bar or its ▲
-to bring the player back. Type with your keyboard while the box is lit: walking, the toolbar and the game's menu
-keys are off until you press Enter (search), Esc, tap elsewhere or look away. Or type on the screen's own keyboard
-(⌨ shows or hides it). Results come as artists, songs, videos, albums and playlists, with filter chips on top. Tap
-an artist, album or playlist to open it (◀ goes back), **+** to queue a song, **▶** to play it now, or **Play all**
-/ **Queue all** on a page. Picks go to the screen's jukebox, under your name. Each player browses on their own;
-others at the same screen keep seeing the player.
+an idle screen). The player shrinks to a bar at the bottom: cover, title, play/pause and skip; tap the bar or its ▲ to
+bring the player back. Type with your keyboard while the box is lit: walking, the toolbar and the game's menu keys are
+off until you press Enter (search), Esc, tap elsewhere or look away. Or type on the screen's own keyboard (⌨ shows or
+hides it). Results come as artists, songs, videos, albums and playlists, with filter chips on top. Tap an artist,
+album or playlist to open it (◀ goes back), **+** to queue a song, or **Queue all** on a page. **▶** and **Play all**
+play now and replace the queue; to keep it, add. Picks go to the screen's jukebox, under your name. Each player
+browses on their own; others at the same screen keep seeing the player.
 
 ### Lyrics
 
-The lyrics button on a now-playing screen swaps the queue for the song's lyrics. The **MMusic: Lyrics** script
-gives them a whole LCD, and they fill the queue's space when nothing is queued. Timed lyrics glide up as the song
+The lyrics button on a now-playing screen opens the song's lyrics under the player, in the queue's place. They open by
+themselves when nothing is queued. The **MMusic: Lyrics** script gives them a whole LCD. Timed lyrics glide up as the song
 goes: the line being sung sits in the middle, bright, its words lighting up as they're sung, and the others are
 faint. Screens within 40 m redraw 30 times a second for this. The `-` and `+` under them move
 the timing by 0.5 s, for your screens only. Lyrics without timings scroll along with the song, or with the mouse

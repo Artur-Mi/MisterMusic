@@ -10,6 +10,31 @@ namespace MMusic
         public int MaxTrackSeconds = 15 * 60;
 
         /// <summary>
+        /// Audio downloads at the same time, all jukeboxes together. YouTube blocks an address that asks for too much at
+        /// once, so the rest wait in line. Live tracks don't count.
+        /// </summary>
+        public int MaxDownloads = 3;
+
+        /// <summary>
+        /// How many queued tracks each jukebox prepares while one plays: the next one is downloaded, the links of those
+        /// after it are looked up, so skipping several in a row stays quick. 1: only the next one; 0: nothing ahead.
+        /// </summary>
+        public int TracksAhead = 3;
+
+        /// <summary>
+        /// At least this long between two downloads or lookups of queued tracks (done ahead one at a time, all jukeboxes
+        /// together). YouTube lets a guest have some 300 videos an hour.
+        /// </summary>
+        public int AheadPauseSeconds = 10;
+
+        /// <summary>
+        /// After a failed download, perhaps the start of a block: nothing is fetched ahead for this long, twice as long
+        /// with each further failure (up to 32 times). From the third in a row, tracks whose turn has come wait too, up to
+        /// this long. The next download that works ends it.
+        /// </summary>
+        public int DownloadBackoffSeconds = 60;
+
+        /// <summary>
         /// On a player's own game: true (default) takes jukebox music as Opus, 48 kHz, which this plugin decodes for the
         /// MMusicSpeaker mod. False: the ADPCM (24 kHz) that players with only the mod get. "/mm codec" switches in game.
         /// </summary>

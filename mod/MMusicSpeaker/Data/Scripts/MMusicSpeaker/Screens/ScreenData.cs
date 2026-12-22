@@ -29,9 +29,9 @@ namespace MMusicSpeaker
         public uint ArtId;
         public long[] Speakers;
         public string Title, Uploader, RequestedBy;
-        public int QueueCount;
-        public string[] QueueTitles;
-        public int[] QueueDurations;
+        public int QueueCount, PastCount;   // songs to come, and heard before this one
+        public uint QueueVersion;  // another one: the rows a screen has may be out of date (QueueWindow)
+        public string NextTitle;
         public uint LyricsId;     // 0 = none (yet)
         public byte LyricsStatus; // 0 off, 1 looking, 2 found, 3 none found
         public long ReceivedAt;   // Stopwatch timestamp
@@ -51,6 +51,31 @@ namespace MMusicSpeaker
                 if (DurationS > 0 && ms > DurationS * 1000L) ms = DurationS * 1000L;
                 return ms;
             }
+        }
+    }
+
+    /// <summary>One song queued, or heard before (QueueRows message). The id stays with it wherever it moves.</summary>
+    public sealed class QueueRow
+    {
+        public int Id;
+        public int DurationS;
+        public uint Thumb;
+        public string Title, Uploader;
+    }
+
+    /// <summary>The part of a jukebox's queue a screen has: the rows in view and a few to either side.</summary>
+    public sealed class QueueWindow
+    {
+        public long SessionId;
+        public uint Version;
+        public int First;          // of the whole list: the songs heard before, oldest first, the one playing, the queued ones
+        public QueueRow[] Rows;
+
+        /// <summary>The song in this row of the whole list, null if it isn't here.</summary>
+        public QueueRow At(int row)
+        {
+            QueueRow r = row >= First && row < First + Rows.Length ? Rows[row - First] : null;
+            return r != null && r.Id != 0 ? r : null;
         }
     }
 

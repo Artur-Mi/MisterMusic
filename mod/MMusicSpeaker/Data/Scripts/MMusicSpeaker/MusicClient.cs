@@ -43,7 +43,7 @@ namespace MMusicSpeaker
     public partial class MusicClient : MySessionComponentBase
     {
         private const ushort Channel = 47213;
-        private const byte Version = 5;        // must match the plugin's ModProtocol.Version; raised with any layout change
+        private const byte Version = 9;        // must match the plugin's ModProtocol.Version; raised with any layout change
         private const byte Hello = 1;
         private const byte Audio = 2;
         private const int AudioHeader = 19;
@@ -258,6 +258,7 @@ namespace MMusicSpeaker
                     case Screens.HelloAckMsg: Screens.PluginState = p[1] == Version ? Plugin.Ready : Plugin.WrongVersion; return;
                     case Screens.PageMsg: Screens.OnPage(p); return;
                     case Screens.NoticeMsg: Screens.OnNotice(p); return;
+                    case Screens.QueueRowsMsg: Screens.OnQueueRows(p); return;
                     case OpusAudio: OnOpusAudio(p); return;
                 }
             }

@@ -421,7 +421,7 @@ namespace MMusicSpeaker
             m_buttons.Add(new Button { Rect = box, Action = ActFocus });
             bool hot = index == hover;
             frame.Add(Sprite("SquareSimple", box.Center, box.Size, Focused ? Fill(0.3f) : hot ? Fill(0.24f) : Fill(0.15f)));
-            if (Focused) frame.Add(Sprite("SquareHollow", box.Center, box.Size, Dim(0.8f)));
+            if (Focused) DrawOutline(frame, box, Dim(0.8f));
             float th = box.Height * 0.5f;
             float ix = box.X + box.Height * 0.15f;
             DrawMagnifier(frame, new Vector2(ix + box.Height * 0.3f, box.Center.Y), box.Height * 0.42f, Dim(0.7f));
@@ -442,6 +442,19 @@ namespace MMusicSpeaker
             AddButton(frame, Inflate(new RectangleF(bx, box.Y, kw, kw), -kw * 0.12f), ActKeysToggle, 0, "keys", hover);
             if (m_query.Length > 0)
                 AddButton(frame, Inflate(new RectangleF(bx - kw, box.Y, kw, kw), -kw * 0.12f), ActClear, 0, "x", hover);
+        }
+
+        /// <summary>
+        /// A thin frame inside <paramref name="r"/>, the same on all sides. The SquareHollow sprite stretches: on a wide box its
+        /// left and right sides get as thick as the box's icons.
+        /// </summary>
+        private static void DrawOutline(MySpriteDrawFrame frame, RectangleF r, Color color)
+        {
+            float t = Math.Max(1.5f, r.Height * 0.05f);
+            frame.Add(Sprite("SquareSimple", new Vector2(r.Center.X, r.Y + t / 2), new Vector2(r.Width, t), color));
+            frame.Add(Sprite("SquareSimple", new Vector2(r.Center.X, r.Bottom - t / 2), new Vector2(r.Width, t), color));
+            frame.Add(Sprite("SquareSimple", new Vector2(r.X + t / 2, r.Center.Y), new Vector2(t, r.Height - 2 * t), color));
+            frame.Add(Sprite("SquareSimple", new Vector2(r.Right - t / 2, r.Center.Y), new Vector2(t, r.Height - 2 * t), color));
         }
 
         private static readonly string[] KeyRows = { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-" };
@@ -709,7 +722,7 @@ namespace MMusicSpeaker
             float tw = Math.Min(mini.Width, Measure(Screens.Notice, th) + rh);
             var pill = new RectangleF(mini.Center.X - tw / 2, mini.Y - rh * 0.95f, tw, rh * 0.8f);
             frame.Add(Sprite("SquareSimple", pill.Center, pill.Size, new Color(m_backgroundColor, 0.92f)));
-            frame.Add(Sprite("SquareHollow", pill.Center, pill.Size, Dim(0.7f)));
+            DrawOutline(frame, pill, Dim(0.7f));
             Text(frame, Screens.Notice, new Vector2(pill.Center.X, pill.Y + (pill.Height - th * 1.25f) / 2), th, m_foregroundColor, TextAlignment.CENTER, tw - rh * 0.4f);
         }
 
@@ -717,9 +730,10 @@ namespace MMusicSpeaker
         /// A fill of the foreground colour at <paramref name="alpha"/>, premultiplied: SquareSimple sprites blend as
         /// premultiplied, so Dim's straight alpha draws them nearly as bright as the text on them.
         /// </summary>
-        private Color Fill(float alpha)
+        private Color Fill(float alpha) { return Faded(m_foregroundColor, alpha); }
+
+        private static Color Faded(Color c, float alpha)
         {
-            Color c = m_foregroundColor;
             return new Color((int)(c.R * alpha), (int)(c.G * alpha), (int)(c.B * alpha), (int)(255 * alpha));
         }
 

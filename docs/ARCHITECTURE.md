@@ -22,9 +22,9 @@ message layouts are documented at the top of `Shared/Net/ModProtocol.cs`:
 |---|---|---|
 | 1 | Hello: the mod's protocol version, and whether it takes Opus. Sent again when that changes | mod → server |
 | 2 | Audio: one 60 ms frame of one (jukebox, channel), ADPCM | server → mod |
-| 3 | NowPlaying: a session's track, position, queue, flags | server → mod |
+| 3 | NowPlaying: a session's track, position, flags, how many songs are queued and were heard before, the queue's version, the next title | server → mod |
 | 4 | Art: a cover or thumbnail, RGB565, in 4 KB chunks | server → mod |
-| 5 | Control: a screen button (play/pause, skip, stop, volume, play now, replay, loop, seek) | mod → server |
+| 5 | Control: a screen button (play/pause, skip, back, stop, volume, replay, loop, seek; play now, remove, shuffle, clear) | mod → server |
 | 6 | Lyrics: lines, timings, word timings, in chunks | server → mod |
 | 7 | HelloAck: the answer to a Hello, the plugin's protocol version | server → mod |
 | 8 | Search: a query, or open an artist/album/playlist | mod → server |
@@ -33,8 +33,11 @@ message layouts are documented at the top of `Shared/Net/ModProtocol.cs`:
 | 11 | InputBlock: the player is typing on a screen | mod → server |
 | 12 | Notice: a short line for the screen | server → mod |
 | 13 | OpusAudio: 60 ms of one session's Opus packets, and the speakers that play them | server → mod |
+| 14 | QueueLook: the rows a screen has in view, of the songs heard before and the queue | mod → server |
+| 15 | QueueRows: those rows and a few around them | server → mod |
+| 16 | ThumbsWanted: the thumbnails a screen lacks | mod → server |
 
-**One version, no fallback.** Plugin and mod must have the same protocol `Version` (5), said in Hello and HelloAck.
+**One version, no fallback.** Plugin and mod must have the same protocol `Version` (9), said in Hello and HelloAck.
 Any change to a message layout raises it in both. On a mismatch the server sends that player nothing but a chat line
 saying which side to update, and the mod's screens say the versions differ. Until 2026-12-21 the server negotiated a
 codec per player (IMA, 4-bit and 5-bit block ADPCM) to keep older mods working; that went before the first public
@@ -347,7 +350,7 @@ What was not measured is in [STATUS.md](STATUS.md#features).
 ## Now-playing screens (2026-12-21)
 
 **What:** an LCD script in the mod, "MMusic: Now playing" (`mod/.../Screens/NowPlayingScript.cs`), showing the nearest jukebox's
-cover, title, artist, requester, progress, volume and the next 8 queue entries, with buttons. Server side:
+cover, title, artist, requester, progress, volume and the next song, with buttons, and the queue or the lyrics in a panel. Server side:
 `Shared/Screens/ScreenSync.cs` (state, covers, buttons) and `CoverArt.cs` (ffmpeg). Messages: `ModProtocol`
 NowPlaying (3), Art (4), Control (5).
 
@@ -361,7 +364,8 @@ between messages with `Stopwatch`. A screen forgets a jukebox 6 s after its last
 Music "Art Track" videos and the middle of other videos; Lanczos to `ArtSize`, then a 4x4 ordered dither down to
 RGB565. 128 px = 32 KB in 8 chunks of 4 KB, one chunk per listener every 2 ticks, so it doesn't crowd the audio.
 Id = FNV-1a of the track, so each player gets each cover once (the server remembers 64 per player). The mod uploads
-it to a generated texture (`MyAPIGateway.GeneratedTextures`, new in 1.211) and keeps the last 12.
+it to a generated texture (`MyAPIGateway.GeneratedTextures`, new in 1.211) and keeps the last 24, and apart from them
+the last 256 thumbnails.
 
 **Touch:** through Acrux UI Toolkit's pointer API ("LcdEyeTracking" v1), the same one Arthur's LCD Mod uses, so mods
 don't fight over clicks. Handshake: `SendModMessage(5495311034963263489, replyChannel)`; Acrux answers in the same
@@ -377,7 +381,38 @@ player has access to the jukebox; at most one press per 150 ms. Volume steps the
 pair's other speaker follows through `SyncVolume`). Pause stops the engine taking frames; the decoder then blocks on
 the full buffer, so a long pause can lose the YouTube download.
 
-**The jukebox's own screen:** the plugin used to set it to text on every track; it now leaves it alone when its
+### The queue on the screen
+
+**Layout** (`NowPlayingScript.cs`, `.Queue.cs`): one panel at a time, queue or lyrics, each with a button that opens it in
+place of the other or closes it. The panel takes the lower part of the screen and the player moves up, smaller, all its
+buttons still there. A screen flatter than 2.4:1 (a corner LCD) has no height for that, so there the panel is the right
+half. Closed, the next song is a row under the player, below "Next", except where that would take the buttons' room. Until someone
+picks a panel: the lyrics when nothing is queued, the queue when there's no Acrux to open it with, else none.
+
+**One list, as in a playlist:** the songs heard before, dimmed, the one playing, the queued ones. Its order only changes
+when someone shuffles, removes or adds. Tapping a song goes on from there and only the highlight moves. The list opens at
+the song playing. After that the rows stay where they are, as songs change too, until the highlight would leave the rows
+in view: then the song playing goes on top again. If the queue is shorter than the panel, the last songs heard fill the
+room. QueueRows numbers the rows of the whole list, the song playing among them, so rows from before a jump are still
+right after it: a player on a server sees no row move while the new ones are on their way.
+
+**Any length:** NowPlaying carries only the counts, the queue's version and the next title. A screen asks for the rows in view
+(QueueLook) when the version changes or it scrolls near the end of what it has; the server answers with them and 6 more on
+each side. It asks only within 100 m of the camera, and gets at most 20 answers a second per player. Thumbnails are asked
+for apart (ThumbsWanted), the rows in view first. The server keeps only a screen's newest list, so scrolling fast past
+songs doesn't fetch theirs. They come from `i.ytimg.com` through `CoverArt.GetThumb`, at most 4 at a time, never yt-dlp.
+
+**Presses mean the song that was drawn.** Every entry has an id that is never used again, and Play now and Remove carry
+that id, not a place in the list. An entry that has left the queue is answered with a notice and nothing else happens. If
+the rows move while the button is down, the release is on another entry and is ignored. Rows that move while someone has
+scrolled down keep their place on the screen.
+
+On a host, plugin and mod share a process, so the answer to a QueueLook comes back before the send returns. The screen
+notes the request's id first and doesn't draw again from inside a draw.
+
+### The jukebox's own screen
+
+The plugin used to set it to text on every track; it now leaves it alone when its
 content is a script, so the now-playing script can run there.
 
 What has and hasn't been checked in game: [STATUS.md](STATUS.md). Covers on a dedicated server need its ffmpeg
@@ -441,14 +476,13 @@ newest 12 entries that nothing is reading. `MusicHost` detach and the next start
 
 `JukeboxSession`: a `Play` (track, start ms) is what the worker decodes and what frames carry, so a seek or a loop
 of the same track counts as a new play. The position restarts at StartMs (`PlayedFrames` counts from the track's
-start). `Seek` puts a play in `m_next`, which goes before the queue, and cuts what's decoding and buffered.
+start). `Seek` puts a play of the same song in `m_next`, the play the worker takes next, and cuts what's decoding and buffered.
 `Replay` is `Seek(0)`, or the last track once nothing plays. Loop (`LoopMode`): when a decode ends on its own
-(at least 2 s of sound, so a broken download can't spin), One puts the track in `m_next`, All at the back of the
-queue. A skip in All also puts the cut track at the back. `Cut` fixes an old bug: in a track's last 3 s the next
-one is already decoding, and a skip used to drop it too. Now a track decoded but not yet heard goes back to the
-front.
+(at least 2 s of sound, so a broken download can't spin), One plays the track again, All puts it at the back of the
+queue. A skip in All also puts the cut track at the back. In a track's last 3 s the next one is already decoding; a skip
+then moves to that one.
 
-Protocol: Control's argument is a UInt16 (Seek: 0..65535 of the length; Volume: 0..100 %), replacing the old
+Protocol: Control's argument is a number (Seek: 0..65535 of the length; Volume: 0..100 %), replacing the old
 VolumeDown/Up with Volume (4). Added Replay 7, Loop 8, Seek 9. NowPlaying flags add 4 (loop the queue) and 8 (loop
 the track). On the screen, the progress bar and the volume are sliders. The mod notes the slider held at press time
 (the button list is rebuilt every draw). The volume follows the drag (a control every 12 ticks, the server takes
@@ -458,6 +492,79 @@ Checked in game: `!jb seek 2:00` moved the position from 0:13 to 2:01 within 1 s
 
 `!jb seek` also works on a bench sample (`!jb sample`, no duration known): ffmpeg seeks the local file. How a stereo pair stays in step through seeks: "One timeline for all streams" above.
 
+## The order of songs: back, shuffle, remove, clear
+
+`JukeboxSession` keeps three things: `m_history` (songs before this one, the newest 200), `m_entry` (the song whose turn it is, or
+was last) and `m_queue`. The decoder starts a song up to 3 s before anyone hears it, so the turn can be ahead of what's
+heard. Every change first puts such an unheard song back where it came from, then works on the order people know.
+`Changed` then starts the next turn itself, under the lock, so there is no moment when a cut song is over and the next has
+no turn yet. All of it is in memory: no downloads, files or lookups under the lock or on the game thread.
+
+- **Back** puts the interrupted song first in the queue and plays the last one of the history. At the start of the history
+  it does nothing (the button is dim). With nothing playing it plays the last song. In loop All a
+  song that has played is also at the back of the queue; back takes it from there. In loop One, back and skip move, and
+  the song they reach loops.
+- **Shuffle** is done once, on the songs queued now. If the next song is already decoding, it stays next.
+- **Play now** (`JumpTo`) goes to a song anywhere in the list and on from there: Back or Skip as many times as needed, so
+  the songs passed on the way are then before it, or after it, in the same order. In loop All a song can be on both sides;
+  the press says which row was meant (`ModProtocol.Before`).
+- **▶ and Play all in search** replace the queue (`PlayInstead`), also in loop All, where the interrupted song leaves the
+  loop. The history stays. + and Queue all add to the end.
+- **Remove and Clear** leave the song that's heard alone. A next song that is already decoding is dropped, and the one
+  after it takes its place.
+- A song that gave no sound isn't kept in the history, so back doesn't return to a broken one.
+
+**Easy on YouTube:** only the next songs are ever prepared (below). After a shuffle or a remove that waits until the queue
+has been left alone for 3 s, so pressing Shuffle again and again costs nothing. The next song's cover and lyrics are
+fetched once it has been next for 3 s.
+
+Measured outside the game with a fake yt-dlp: 4 requests for the first songs of a queue, none during 20 shuffles in 3 s,
+3 after them, 2 for 15 removals in a row. The same runs cover each function at the start and end of the history, during
+the decode-ahead, in each loop mode, with songs that fail, and with several threads pressing at once: no song was lost or
+doubled. In 900 random jumps, skips and backs, 196 of them during the decode-ahead, the order never changed.
+
+## The next track ahead, and one line of downloads
+
+The worker only opens the next track once the current one is fully decoded, 3 s before it ends, and yt-dlp takes longer
+than that. So once a track gives its first sound, or the queue changes, `JukeboxSession.PrepareNext` opens the first
+queued track in the cache too, on the thread pool; the decoder finds it there later. Only that one, and the session holds
+the entry so it isn't evicted before its turn. A new first track replaces it. In loop One the first queued track is
+fetched as well, since a skip goes there. Live tracks and samples have nothing to fetch.
+
+The tracks after it, up to `TracksAhead` (3) in all, are only looked up: yt-dlp's answer (`-J`) is saved, and the later
+download starts from it (`--load-info-json`). So several skips in a row stay quick, without downloading songs nobody
+hears. A next track whose download failed is looked up too, and on its turn downloaded from that. Measured on one song: a
+normal download gives its first bytes after about 4.5 s, one from a lookup saved 46 s before after 0.4 s. YouTube's links
+last 6 hours; after 5 a saved lookup isn't used, and if one is refused yt-dlp asks again by itself.
+
+Two things tried and left out:
+
+- **Opening the link ourselves** (ffmpeg on yt-dlp's URL, no second yt-dlp): right after the lookup YouTube answers 403.
+  Its links only work some 4 s later (`available_at` in yt-dlp's answer); yt-dlp waits for that.
+- **Keeping yt-dlp loaded** (a Python helper): starting it takes only 0.3 s of the 3.7 s lookup. The rest is YouTube's
+  answers and a 1.5 s JavaScript challenge, which runs again for each song (2.5 s for a second one). It would also need
+  Python with the yt-dlp module on every server.
+
+YouTube blocks an address that asks for too much at once, so `AudioCache` puts the downloads of all jukeboxes in one line:
+
+- A track whose turn has come goes first, `MaxDownloads` (3) at a time. When all are taken, a running download nobody
+  needs any more (skipped) is stopped to make room.
+- Tracks fetched ahead go one at a time, only while nothing else downloads, `AheadPauseSeconds` (10) apart.
+- Lookups come last, one at a time and with the same pause, the tracks nearest to their turn first. A track whose turn
+  comes while it is being looked up waits for that instead of asking twice.
+- A track skipped before its download or lookup began leaves the line without asking YouTube for anything.
+- After a failure nothing is fetched ahead for `DownloadBackoffSeconds` (60), doubling with each further one up to 32
+  times. From the third in a row, tracks whose turn has come wait too: 1/6 of it, 2/6, up to all of it. So a blocked
+  server doesn't run through its queues. The next download that works resets this.
+
+Live tracks (a plain pipe), searches, covers and lyrics are outside this line.
+
+Measured outside the game with a fake yt-dlp: 12 jukeboxes starting at once never had more than 3 downloads running,
+then downloaded ahead and looked up one by one, evenly spaced; with every download failing, 7 tries in 26 s with a 12 s backoff, further
+and further apart. On the bench, two uncached songs: digital silence and stray noise for 5.1 s between them before, now the
+second starts where the first one's fade-out ends. Three skips in a row, 40 s into a song (the first to a downloaded track,
+the other two to looked-up ones): 0.05, 0.06 and 0.66 s of silence.
+
 ## Search on the screen (2026-12-21)
 
 The server asks YouTube Music's own web client API (InnerTube, `WEB_REMIX`): `search` for a query, `browse` for an
@@ -466,11 +573,11 @@ the top card (and the songs inside it), then the shelves. Episodes, podcasts, pr
 At most 60 items. Search rows lack durations except in the top card; album and playlist rows have them. A row with
 a duration becomes a track directly (`MaxTrackSeconds` still applies); the rest go through yt-dlp, at most 4 at a
 time. Thumbnails are 32 px squares (`CoverArt.GetThumb`, at most 4 ffmpeg runs at once) sent as ordinary Art messages,
-so the mod's cover cache (now 96 entries) holds them too. One search in flight per player, at most one each 700 ms.
+and the mod keeps them apart from the covers. One search in flight per player, at most one each 700 ms.
 
 Protocol, all through the mod channel: Search 8 (client: session, screen, request id, search/browse, text), Page 9
 (server: the request id and a chunked document: header, then per item kind, id, title, subtitle, section, length,
-thumb id), Enqueue 10 (add, play now, add the page, play the page), InputBlock 11, Notice 12 (a line the screen shows
+thumb id), Enqueue 10 (add, play now, add the page, play the page; both plays replace the queue), InputBlock 11, Notice 12 (a line the screen shows
 for 3 s). Session 0 means "the screen's jukebox": the server picks it like the screen does, and maps a stereo pair to
 its session.
 

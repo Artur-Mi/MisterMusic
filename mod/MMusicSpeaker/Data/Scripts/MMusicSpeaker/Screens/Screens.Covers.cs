@@ -43,7 +43,7 @@ namespace MMusicSpeaker
                 if (c != null && c.Texture != null) c.Texture.Dispose();
                 c = new Cover { Side = side, Pixels = new byte[bytes], Got = new bool[count], LastUsed = Tick };
                 s_covers[id] = c;
-                Evict();
+                Evict(side <= ThumbSide);
             }
             if (c.Got[index]) return;
             int offset = index * ArtChunkBytes;
@@ -51,8 +51,9 @@ namespace MMusicSpeaker
             if (length <= 0) return;
             Array.Copy(p, ArtHeader, c.Pixels, offset, length);
             c.Got[index] = true;
-            if (++c.GotCount == count)
-                Upload(c);
+            if (++c.GotCount < count) return;
+            Upload(c);
+            s_thumbsAsked.Remove(id);
         }
 
         private static void Upload(Cover c)
@@ -78,16 +79,19 @@ namespace MMusicSpeaker
             c.Pixels = null;   // the renderer has it now
         }
 
-        private static void Evict()
+        /// <summary>Drops the covers, or the thumbs, not drawn for longest. Apart, so that scrolling a long queue doesn't push covers out.</summary>
+        private static void Evict(bool thumbs)
         {
-            while (s_covers.Count > MaxCovers)
+            int count = 0;
+            foreach (Cover c in s_covers.Values) if (c.Side <= ThumbSide == thumbs) count++;
+            for (; count > (thumbs ? MaxThumbs : MaxCovers); count--)
             {
                 uint oldest = 0;
                 int oldestUse = int.MaxValue;
                 foreach (KeyValuePair<uint, Cover> kv in s_covers)
-                    if (kv.Value.LastUsed < oldestUse) { oldestUse = kv.Value.LastUsed; oldest = kv.Key; }
-                Cover c = s_covers[oldest];
-                if (c.Texture != null) c.Texture.Dispose();
+                    if (kv.Value.Side <= ThumbSide == thumbs && kv.Value.LastUsed < oldestUse) { oldestUse = kv.Value.LastUsed; oldest = kv.Key; }
+                Cover old = s_covers[oldest];
+                if (old.Texture != null) old.Texture.Dispose();
                 s_covers.Remove(oldest);
             }
         }

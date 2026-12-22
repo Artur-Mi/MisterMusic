@@ -21,7 +21,8 @@ namespace MMusicSpeaker
         // A slider being dragged: its value 0..1 follows the cursor. Released, the value is sent, and shown until the
         // server's state catches up (or PendingTicks pass).
         private float m_drag;
-        private byte m_dragAction;        // the slider held (ActSeek, ActVolume), 0 for none
+        private byte m_dragAction;        // the slider held (ActSeek, ActVolume, ActScroll), 0 for none
+        private Button m_pressedButton;   // what was drawn there when the press began
         private RectangleF m_dragTrack;
         private int m_lastVolumeSend;
         private float m_pendingSeek = -1, m_pendingVolume = -1;
@@ -45,6 +46,7 @@ namespace MMusicSpeaker
                 m_drag = SliderValue(position);
                 // The volume follows the drag (the server takes a control at most every 150 ms); a seek waits for the release.
                 if (m_dragAction == ActVolume && Screens.Tick - m_lastVolumeSend >= 12) SendSlider();
+                if (m_dragAction == ActScroll) ScrollTo(m_drag);
                 if (Screens.Tick - m_lastDrawTick >= 2) SafeDraw();
                 return;
             }
@@ -73,11 +75,13 @@ namespace MMusicSpeaker
             if (pressed)
             {
                 m_pressed = hit;
+                if (hit >= 0) m_pressedButton = m_buttons[hit];
                 if (hit >= 0 && m_buttons[hit].Track.Width > 0)
                 {
                     m_dragAction = m_buttons[hit].Action;
                     m_dragTrack = m_buttons[hit].Track;
                     m_drag = SliderValue(m_cursor);
+                    if (m_dragAction == ActScroll) ScrollTo(m_drag);
                 }
                 SafeDraw();
                 return;
@@ -90,6 +94,13 @@ namespace MMusicSpeaker
             else if (m_pressed >= 0 && m_pressed == hit && m_modBlock != null)
             {
                 Button b = m_buttons[hit];
+                if (b.Action != m_pressedButton.Action || b.Arg != m_pressedButton.Arg)
+                {
+                    // The queue moved during the press: another song is under the finger now. Not what was meant.
+                    m_pressed = -1;
+                    SafeDraw();
+                    return;
+                }
                 if (b.Action >= ActSearchMode) OnSearchButton(b);   // the search view works with no jukebox state yet
                 else if (m_state == null) { }
                 else if (b.Action >= LocalActions) OnLocalButton(b.Action);
@@ -106,12 +117,13 @@ namespace MMusicSpeaker
         private float SliderValue(Vector2 at)
         {
             if (float.IsNaN(at.X)) return m_drag;
-            return MathHelper.Clamp((at.X - m_dragTrack.X) / m_dragTrack.Width, 0f, 1f);
+            return m_dragAction == ActScroll ? MathHelper.Clamp((at.Y - m_dragTrack.Y) / m_dragTrack.Height, 0f, 1f)
+                                             : MathHelper.Clamp((at.X - m_dragTrack.X) / m_dragTrack.Width, 0f, 1f);
         }
 
         private void SendSlider()
         {
-            if (m_state == null || m_modBlock == null || m_dragAction == 0) return;
+            if (m_state == null || m_modBlock == null || m_dragAction == 0 || m_dragAction == ActScroll) return;
             int tick = Screens.Tick;
             if (m_dragAction == ActVolume)
             {
@@ -131,7 +143,10 @@ namespace MMusicSpeaker
 
         private void OnLocalButton(byte action)
         {
-            if (action == ActLyrics) { m_showLyrics = !m_showLyrics; m_lyricsScroll = 0; return; }
+            if (action == ActLyrics) { TogglePanel(Panel.Lyrics); m_lyricsScroll = 0; return; }
+            if (action == ActQueue) { TogglePanel(Panel.Queue); m_queueHome = true; return; }
+            if (action == ActClearQueue) { OnClearButton(); return; }
+            if (action == ActScroll) return;   // a slider: OnMoved
             uint id = m_state.LyricsId;
             if (id == 0) return;
             int offset;
@@ -141,12 +156,14 @@ namespace MMusicSpeaker
             if (offset == 0) Screens.LyricsOffsets.Remove(id); else Screens.LyricsOffsets[id] = offset;
         }
 
-        // The wheel scrolls plain (untimed) lyrics.
+        // The wheel scrolls the queue, search results and plain (untimed) lyrics.
         private void OnScroll(int delta)
         {
             if (delta == 0) return;
             if (m_searchMode && !LyricsOnly) { m_scroll -= Math.Sign(delta) * 2; SafeDraw(); return; }
-            if (!(m_showLyrics || LyricsOnly)) return;
+            Panel panel = LyricsOnly ? Panel.Lyrics : m_state != null ? ShownPanel(m_state) : Panel.None;
+            if (panel == Panel.Queue) { ScrollQueue(m_queueScroll - Math.Sign(delta) * 2); SafeDraw(); return; }
+            if (panel != Panel.Lyrics) return;
             m_lyricsScroll -= Math.Sign(delta) * 2;
             SafeDraw();
         }

@@ -241,7 +241,8 @@ namespace MMusic
         /// the mod, handed over in process instead of over the network.
         /// </summary>
         private static bool IsScreenMessage(byte type) =>
-            type == ModProtocol.Control || type == ModProtocol.Search || type == ModProtocol.Enqueue || type == ModProtocol.InputBlock;
+            type == ModProtocol.Control || type == ModProtocol.Search || type == ModProtocol.Enqueue || type == ModProtocol.InputBlock ||
+            type == ModProtocol.QueueLook || type == ModProtocol.ThumbsWanted;
 
         private void OnLocalModHello(object payload)
         {
@@ -366,7 +367,7 @@ namespace MMusic
                               $"you {dist} / range {jb.Range * m_config.RangeMultiplier:0} m, vol {jb.Volume:0.00}");
             }
             foreach (var kv in m_engine.Sessions)
-                sb.AppendLine($"  session {Name(kv.Key)}: {kv.Value.Current?.Title ?? "idle"}, {kv.Value.QueueSnapshot().Count} queued" +
+                sb.AppendLine($"  session {Name(kv.Key)}: {kv.Value.Current?.Title ?? "idle"}, {kv.Value.View().Next.Count} queued" +
                               (kv.Value.Current != null ? $", {kv.Value.OpusSource}" : "") +
                               (m_links.TryGet(kv.Key, out var pair) ? $", pair L={Name(pair.Left)} R={Name(pair.Right)}" : ""));
             if (steamId == local)

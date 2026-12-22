@@ -53,7 +53,7 @@ namespace MMusic.Media
             m_config = config;
             m_track = track;
             m_startMs = Math.Max(0, startMs);
-            if (track.LocalPath == null && track.DurationSeconds > 0) m_cached = AudioCache.Open(config, track);
+            if (AudioCache.Takes(track)) m_cached = AudioCache.Open(config, track);
         }
 
         /// <summary>

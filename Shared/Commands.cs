@@ -34,6 +34,7 @@ namespace MMusic
         private readonly ConcurrentDictionary<ulong, DateTime> m_lastRequest = new ConcurrentDictionary<ulong, DateTime>();
         private readonly StereoLinks m_links;
         private readonly Func<ulong, string> m_debugReport;
+        private readonly Dictionary<ulong, List<QueueEntry>> m_lastQueue = new Dictionary<ulong, List<QueueEntry>>();   // as "queue" last showed it
         private readonly Dictionary<ulong, long> m_pendingLink = new Dictionary<ulong, long>();   // player → chosen left speaker
 
         public readonly HashSet<ulong> Muted = new HashSet<ulong>();
@@ -87,13 +88,19 @@ namespace MMusic
                     case "play": Play(steamId, arg, playlist: false); break;
                     case "playlist": Play(steamId, arg, playlist: true); break;
                     case "skip": WithJukebox(steamId, (jb, s) => { s.Skip(); Reply(steamId, "Skipped."); }); break;
+                    case "back": case "prev": case "previous":
+                        WithJukebox(steamId, (jb, s) => Reply(steamId, s.Back() ? "Back to the song before." : "There is no song before this one."));
+                        break;
+                    case "shuffle": WithJukebox(steamId, (jb, s) => Reply(steamId, $"Shuffled {Songs(s.Shuffle())}.")); break;
+                    case "remove": Remove(steamId, arg); break;
+                    case "clear": WithJukebox(steamId, (jb, s) => Reply(steamId, $"Took {Songs(s.Clear())} out of the queue.")); break;
                     case "stop": WithJukebox(steamId, (jb, s) => { s.Stop(); Reply(steamId, "Stopped and cleared the queue."); }); break;
                     case "pause": WithJukebox(steamId, (jb, s) => { s.Paused = true; Reply(steamId, $"Paused. {m_config.CommandPrefix} resume to go on."); }); break;
                     case "resume": WithJukebox(steamId, (jb, s) => { s.Paused = false; Reply(steamId, "Resumed."); }); break;
                     case "replay": WithJukebox(steamId, (jb, s) => Reply(steamId, s.Replay() ? "From the start." : "Nothing to replay.")); break;
                     case "seek": Seek(steamId, arg); break;
                     case "loop": Loop(steamId, arg); break;
-                    case "queue": ShowQueue(steamId); break;
+                    case "queue": ShowQueue(steamId, arg); break;
                     case "vol": Volume(steamId, arg); break;
                     case "mute": Muted.Add(steamId); Reply(steamId, "Jukebox music muted for you."); break;
                     case "unmute": Muted.Remove(steamId); Reply(steamId, "Jukebox music unmuted."); break;
@@ -219,7 +226,7 @@ namespace MMusic
         }
 
         private void Help(ulong steamId) => Reply(steamId,
-            $"{m_config.CommandPrefix} search <text> | play <n|url|text> | playlist <url> | pause | resume | skip | stop | replay | seek <m:ss> | loop [off|all|one] | queue | vol <0-100> | mute | unmute | test | link | unlink | swap | debug");
+            $"{m_config.CommandPrefix} search <text> | play <n|url|text> | playlist <url> | pause | resume | skip | back | stop | replay | seek <m:ss> | loop [off|all|one] | queue [page] | shuffle | remove <n> | clear | vol <0-100> | mute | unmute | test | link | unlink | swap | debug");
 
         private void Search(ulong steamId, string query)
         {
@@ -330,15 +337,38 @@ namespace MMusic
             Queue(steamId, jb, new List<Track> { track }, MySession.Static.Players.TryGetIdentityNameFromSteamId(steamId));
         }
 
-        private void ShowQueue(ulong steamId) => WithJukebox(steamId, (jb, s) =>
+        private const int QueuePage = 10;
+
+        private void ShowQueue(ulong steamId, string arg) => WithJukebox(steamId, (jb, s) =>
         {
-            var q = s.QueueSnapshot();
+            QueueView view = s.View();
+            List<QueueEntry> q = view.Next;
+            int pages = Math.Max(1, (q.Count + QueuePage - 1) / QueuePage);
+            int page = int.TryParse(arg, out int n) ? Math.Max(1, Math.Min(n, pages)) : 1;
             var sb = new StringBuilder();
-            sb.AppendLine("Now: " + ((s.Playing ?? s.Current)?.ToString() ?? "nothing") + (s.Paused ? " (paused)" : ""));
-            for (int i = 0; i < Math.Min(q.Count, 10); i++) sb.AppendLine($"{i + 1}. {q[i]}");
-            if (q.Count > 10) sb.AppendLine($"... and {q.Count - 10} more");
+            sb.AppendLine("Now: " + (view.Now?.Track.ToString() ?? "nothing") + (s.Paused ? " (paused)" : ""));
+            for (int i = (page - 1) * QueuePage; i < Math.Min(q.Count, page * QueuePage); i++) sb.AppendLine($"{i + 1}. {q[i].Track}");
+            if (pages > 1) sb.AppendLine($"Page {page} of {pages}, {Songs(q.Count)}" + (page < pages ? $": {m_config.CommandPrefix} queue {page + 1}" : ""));
+            m_lastQueue[steamId] = q;
             Reply(steamId, sb.ToString().TrimEnd());
         });
+
+        // The number is the one "queue" last showed this player, even if the songs have moved up since; it counts once.
+        private void Remove(ulong steamId, string arg) => WithJukebox(steamId, (jb, s) =>
+        {
+            List<QueueEntry> now = s.View().Next;
+            // Another jukebox's list, or one with nothing left of this queue: the numbers are this queue's own.
+            if (!m_lastQueue.TryGetValue(steamId, out List<QueueEntry> shown) || !shown.Any(now.Contains)) shown = now;
+            if (!int.TryParse(arg, out int n) || n < 1 || n > shown.Count)
+            {
+                Reply(steamId, $"{m_config.CommandPrefix} remove <n>, with the number from {m_config.CommandPrefix} queue");
+                return;
+            }
+            Track track = s.Remove(shown[n - 1].Id);
+            Reply(steamId, track != null ? $"Removed: {track}" : $"{shown[n - 1].Track.Title} is no longer in the queue.");
+        });
+
+        private static string Songs(int n) => n == 1 ? "1 song" : n + " songs";
 
         private void Volume(ulong steamId, string arg)
         {

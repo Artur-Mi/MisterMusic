@@ -51,9 +51,20 @@ namespace MMusic.Screens
             return null;
         }
 
+        /// <summary>
+        /// The picture for a track's small square in the queue; null for none. This size is the plain 16:9 frame, so the
+        /// centre square GetThumb cuts out of it is the album art of a YouTube Music track, as in Fetch.
+        /// </summary>
+        public string ThumbUrl(Track track) =>
+            m_config.ArtSize > 0 && track.LocalPath == null && IsVideoId(track.Id) ? "https://i.ytimg.com/vi/" + track.Id + "/mqdefault.jpg" : null;
+
+        /// <summary>As many thumbs in the making as run at once: another GetThumb would only wait in line.</summary>
+        public bool ThumbsBusy => m_thumbsPending.Count >= ThumbSlots;
+
+        private const int ThumbSlots = 4;
         private readonly ConcurrentDictionary<string, CoverImage> m_thumbs = new ConcurrentDictionary<string, CoverImage>();
         private readonly ConcurrentDictionary<string, bool> m_thumbsPending = new ConcurrentDictionary<string, bool>();
-        private static readonly System.Threading.SemaphoreSlim s_thumbSlots = new System.Threading.SemaphoreSlim(4);
+        private static readonly System.Threading.SemaphoreSlim s_thumbSlots = new System.Threading.SemaphoreSlim(ThumbSlots);
         public const int ThumbSide = 32;
 
         /// <summary>The id a thumb of this image URL gets: known before it's made, so a page can name it.</summary>
@@ -61,7 +72,7 @@ namespace MMusic.Screens
 
         /// <summary>
         /// A small square picture of a search result (ThumbSide px, centre-cropped), when ready; null while making it,
-        /// or if it fails. Starts making it. At most 4 ffmpeg runs at once.
+        /// or if it fails. Starts making it. At most ThumbSlots ffmpeg runs at once.
         /// </summary>
         public CoverImage GetThumb(string url)
         {
