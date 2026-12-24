@@ -4,7 +4,7 @@ What is built, what has been seen working in game, and what is published. **Keep
 row when something changes state, and move finished detail into the design docs rather than growing a log here.
 The old running log is [history/handoff-2026-12-21.md](history/handoff-2026-12-21.md).
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-23.
 
 ## Releases
 
@@ -15,13 +15,14 @@ Last updated: 2026-12-21.
 
 **Built in this repo, not published in the mod yet:** now-playing screens, lyrics, screen search, the host
 playing through its own mod (`IsHost`), and the mod's split into files by concern (2026-12-21: a pure move, checked
-in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). The Workshop build (`7bdb8ba`) speaks protocol 3 and this plugin protocol 11, so they don't work together: publish the mod with the plugin.
+in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). The Workshop build (`7bdb8ba`) speaks protocol 3 and this plugin protocol 12, so they don't work together: publish the mod with the plugin.
 
 ## Features
 
 | Feature | Built | Seen in game | Open |
 |---|---|---|---|
-| Streaming to the mod (block ADPCM 5-bit) | yes | yes, on a DS and the Pulsar bench | — |
+| Streaming to the mod (ADPCM) | yes | yes, on a DS and the Pulsar bench, with the block codec before protocol 12 | — |
+| LPC ADPCM: the noise 10 dB further under the music at the same bandwidth ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-mmusicspeaker), "LPC ADPCM") | yes | no: measured outside the game only (`tools/codec-test`) | a run in game, with `/mm codec adpcm` on the Pulsar bench; a listening test |
 | Opus at 48 kHz for players whose own game runs the plugin; YouTube's packets passed through ([ARCHITECTURE.md](ARCHITECTURE.md#opus-for-players-with-the-plugin)) | yes | on the Pulsar bench (native Linux, OpenAL), the host through its own mod | Windows and Proton (`opus.dll`, 48 kHz XAudio2 voices); a remote player with the plugin on a real server, and both codecs over a network: needs the mod published, since the game refuses local mods there |
 | Switching codec while the music plays (`/mm codec`) | yes | on the bench, 8 switches in a row | — |
 | Spatial sound: walls, doors, corners, vacuum ([SPATIAL-SOUND.md](SPATIAL-SOUND.md)) | yes | yes; closed-door fix confirmed | sloped panels in plain view (`dcc4fa2`): expect `walls=0.0`, no `(seal)` next to a slope |

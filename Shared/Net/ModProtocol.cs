@@ -27,7 +27,7 @@ namespace MMusic.Net
     ///   [15..18] the engine's frame number (UInt32): one per 60 ms on the server's real-time clock, the same for every
     ///            stream in a tick. The mod places each packet on one timeline by it, so the two sides of a stereo pair
     ///            stay in step whatever the arrival jitter
-    ///   [19..]   block ADPCM (Shared/Audio/BlockAdpcm.cs), BlockAdpcm.PayloadBytes(1440) bytes
+    ///   [19..]   LPC ADPCM (Shared/Audio/LpcAdpcm.cs), at most LpcAdpcmEncoder.MaxBytes bytes
     ///
     /// OpusAudio (server → client, instead of Audio, to a player who takes Opus): the Opus packets of one jukebox
     ///   session (stereo, 48 kHz) that belong to one 60 ms frame, once for all its speakers: the two sides of a stereo
@@ -149,7 +149,7 @@ namespace MMusic.Net
         /// </summary>
         public const long OpusServiceId = 4721303;
         public const long OpusRequestId = 4721304;
-        public const byte Version = 11;         // the mod's MusicClient.Version must match
+        public const byte Version = 12;         // the mod's MusicClient.Version must match
         public const uint Before = 0x80000000;  // with an entry id: its row is above the song playing
         public const byte Hello = 1;
         public const byte Audio = 2;

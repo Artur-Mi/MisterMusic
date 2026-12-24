@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The plugin's ADPCM encoder against the mod's decoder, outside the game. See Program.cs for usage. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks></TargetFrameworks>
+    <AssemblyName>CodecTest</AssemblyName>
+    <RootNamespace>CodecTest</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Shared/Audio/LpcAdpcm.cs" Link="Shared/LpcAdpcm.cs" />
+    <Compile Include="../../mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/Audio/LpcAdpcm.cs" Link="Mod/LpcAdpcm.cs" />
+  </ItemGroup>
+</Project>

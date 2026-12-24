@@ -37,7 +37,7 @@ message layouts are documented at the top of `Shared/Net/ModProtocol.cs`:
 | 15 | QueueRows: those rows and a few around them | server → mod |
 | 16 | ThumbsWanted: the thumbnails a screen lacks | mod → server |
 
-**One version, no fallback.** Plugin and mod must have the same protocol `Version` (11), said in Hello and HelloAck.
+**One version, no fallback.** Plugin and mod must have the same protocol `Version` (12), said in Hello and HelloAck.
 Any change to a message layout raises it in both. On a mismatch the server sends that player nothing but a chat line
 saying which side to update, and the mod's screens say the versions differ. Until 2026-12-21 the server negotiated a
 codec per player (IMA, 4-bit and 5-bit block ADPCM) to keep older mods working; that went before the first public
@@ -200,35 +200,55 @@ Tried and left out, because they didn't change the ADPCM noise: a low-pass at 10
 limiter at 0.89. ADPCM's noise follows its step size, not the content those filters remove. Dither is pointless too:
 ADPCM's own noise is far above 16-bit's.
 
-**Emphasis and noise shaping don't help ADPCM** (measured 2026-12-19, trellis 4, three 24 kHz test signals). Tried:
-first-order pre-emphasis with de-emphasis in the decoder (a = 0.3 to 0.9), a high shelf with unity bass (+6 to
-+9.5 dB from 1.5–3 kHz), and noise feedback in the encoder (c = −0.7 to +0.3). None raised the A-weighted SNR by
-more than 0.2 dB, and most lowered it by 1–5 dB. The noise above 5 kHz barely falls (on a bright signal not at all),
-while the noise below 2 kHz rises by 2–8 dB. The reason: unlike tape or FM, ADPCM's noise isn't a fixed hiss. Its
-step size follows how fast the signal changes, which is mostly its treble, so boosting the treble makes the steps
-and the noise grow by about as much as the de-emphasis later takes away. The bass gets the extra noise and no cut.
-Tape and FM benefit because their noise doesn't grow with the signal.
+**Emphasis doesn't help ADPCM** (measured 2026-12-19 with IMA, trellis 4, three 24 kHz test signals). Tried:
+first-order pre-emphasis with de-emphasis in the decoder (a = 0.3 to 0.9) and a high shelf with unity bass (+6 to
++9.5 dB from 1.5–3 kHz). Neither raised the A-weighted SNR by more than 0.2 dB, and most lowered it by 1–5 dB. The
+reason: unlike tape or FM, ADPCM's noise isn't a fixed hiss. Its step size follows how fast the signal changes, which
+is mostly its treble, so boosting the treble makes the steps and the noise grow by about as much as the de-emphasis
+later takes away. First-order noise feedback in the encoder looked useless by the same number. That number was the wrong
+judge: shaping moves noise to where the music covers it and leaves its total about the same. Judged band by band
+against what the music masks, shaping by the predictor's own spectrum is one of the biggest gains there is (below).
 
-**Block ADPCM (2026-12-19):** `Shared/Audio/BlockAdpcm.cs`, the mod's `BlockDecode`. 5-bit codes, one little-endian
-bit stream per block. (The table also has the two codecs it replaced.) Each sample is predicted from the
-two before it with Q11 coefficients; the codes (-16..15) carry the rest in units of the block's scale. Per packet:
-the two samples before it, 5 computed coefficient pairs (the whole packet and each quarter; 3 more are fixed), then
-per 48 samples one byte (scale, set) and 30 bytes of codes. Packets: 973 bytes, about 130 kbps per stream. The game rejects only *unreliable*
-mod messages over 1024 bytes (`MyModAPIHelper.SendMessageTo`); ours are reliable. The encoder tries all 8 sets and the 4 scales around the open-loop guess for each block, decoding as it
-goes. Measured on three real songs through the plugin's ffmpeg chain (left channel):
+**LPC ADPCM (2026-12-23):** `Shared/Audio/LpcAdpcm.cs` (the encoder, and the format in its comment), the mod's
+`Audio/LpcAdpcm.cs` (the decoder). It replaced a 5-bit block ADPCM at the same bandwidth
+([history/ima-adpcm.md](history/ima-adpcm.md)), with three ideas:
+- **A long predictor, as in FLAC:** order 24, computed for every packet (Burg's method) and sent as reflection
+  coefficients, 19 bytes. They also give every shorter predictor, so the packet's first samples are predicted
+  from the few before them and a packet needs nothing from the one before.
+- **Rice codes, as in FLAC:** small remainders take few bits, large ones more, so a packet's quiet parts pay for its
+  loud ones. The code's parameter follows the last codes, so it isn't sent. The encoder looks for the finest step
+  with which the packet fits in 954 bytes (about 3 tries). What fits losslessly takes less: silence 27 kbps.
+- **Shaped noise:** the encoder feeds its past errors back through the predictor, damped (`Shaping` = 0.7 per tap), so the
+  noise follows the music's spectrum and hides under it. The decoder doesn't know about it.
 
-| Song | IMA + trellis 4 | Block 4-bit | Block 5-bit |
-|---|---|---|---|
-| Workshop "Reaper Theme" (4 min) | 37.0 dB | 41.5 dB | 47.3 dB |
-| SE racing track 2 (electronic) | 27.5 dB | 31.2 dB | 37.0 dB |
-| SE planet track 1 (ambient) | 36.6 dB | 40.8 dB | 46.6 dB |
+Messages: at most 973 bytes, about 130 kbps per stream. The game rejects only *unreliable* mod messages over 1024 bytes
+(`MyModAPIHelper.SendMessageTo`); ours are reliable. Encoding takes about 0.35 ms per stream per frame (as before),
+decoding 0.06 ms on .NET 10. The decoder is integer arithmetic only, so it can't differ between runtimes.
 
-Weighted for the ear, 4-bit gains 3.7–4.5 dB over IMA and 5-bit another 5.7–5.8 dB. Encoding costs 0.35–0.4 ms per
-stream per frame at either width (IMA + trellis 4: 0.3 ms). For 5-bit, a finer scale table starting at 1 gained
-nothing. About 1.5 dB of the gain is the extra
-bits; the rest is the prediction. Tried and left out: smaller blocks (block-16: +1.5 dB more for 15% more
-bandwidth), a trellis on top (+0.5 dB for 9x the CPU), IMA's step adaptation with a second-order predictor (no gain).
-The mod's and the plugin's decoders were checked sample for sample against each other.
+Measured with 24 s of 16 of the game's own songs (metal, electronic, ambient, polka) through the plugin's ffmpeg chain,
+left channel, at the same bandwidth. Noise to mask is how far the noise is over (+) or under (-) what the music masks, by a
+hearing model after PEAQ (`tools/codec-test/Loudness.cs`); "over" is the share of 43 ms frames with some band's noise
+over the mask:
+
+| Codec | SNR | Noise to mask | above 5 kHz | Over |
+|---|---|---|---|---|
+| Block ADPCM, 5-bit (before) | 41.4 dB | -13.7 dB | -7.7 dB | 25.6% |
+| Rice codes, order 2, flat noise | 44.9 dB | -17.7 dB | -11.8 dB | 12.2% |
+| Rice codes, order 24, flat noise | 42.4 dB | -19.6 dB | -13.7 dB | 4.1% |
+| Rice codes, order 2, shaped noise | 40.0 dB | -20.9 dB | -17.1 dB | 1.9% |
+| Rice codes, order 24, shaped noise (**chosen**) | 41.0 dB | -24.0 dB | -21.1 dB | 0.5% |
+
+The three middle rows are from a prototype. The plain SNR hardly moves: there is about as much noise as before, but under the music.
+What is left over the mask is treble noise near 20 dB SPL in the gaps between drum hits, with full scale at 90; in the
+worst 1% of frames of one song (funk) it is 5 dB more than before.
+
+Tried and left out: order 32 (0.1 dB better); two to four predictors per packet (no better, the coefficients cost what
+they gain); up to 12 steps per packet (0.5 dB in the worst frames, 3 dB in those of funk, nothing on average); a shaping filter
+from the hearing model (0.3 dB at best, for a lot more code); shaping by 0.6 to 0.75 (the same within 0.2 dB). An ideal entropy coder would save
+0.08 bits per sample over Rice, about 0.5 dB. At 850 bytes a packet noise to mask is some 5 dB worse, at 730 some 10 dB, about
+where the block codec was.
+
+What still separates this from Opus is the 24 kHz rate: nothing above 12 kHz.
 
 **Frozen 3D (found in the first test, 2026-12-18):** the game works out a buffered sound's 3D mix (direction and
 distance) once, when its voice starts. `MyXAudio2.Update3DVoicePosition` then skips it every frame, because it
@@ -277,7 +297,8 @@ Known limits:
 | Raw PCM | 384 kbps | Exact | None. Too heavy for internet players |
 | IMA ADPCM (4-bit), removed | 96 kbps | Some hiss (26 dB SNR on a test signal, about 0.7 dB better with the default trellis), fine for music in game | Small: about 100 lines on each side |
 | Block ADPCM with per-packet predictors, 4-bit, removed | 105 kbps | About 4 dB cleaner than IMA + trellis on real music | Small: about 200 lines in the plugin, 50 in the mod |
-| Block ADPCM, 5-bit, **chosen** for players with only the mod | 129 kbps | About 10 dB cleaner than IMA + trellis on real music | Same code, wider codes |
+| Block ADPCM, 5-bit, removed | 129 kbps | About 10 dB cleaner than IMA + trellis on real music | Same code, wider codes |
+| LPC ADPCM, **chosen** for players with only the mod | at most 130 kbps | Same bandwidth, noise 10 dB further under what the music masks | Small: about 260 lines in the plugin, 100 in the mod |
 | Opus via Concentus (managed C# port of libopus) | 64–128 kbps | Best | Large: thousands of lines in the mod, compiled by every client on load. Unknown whether it passes the whitelist |
 | Opus, decoded by the player's own plugin, **chosen** for players who have it | the source's own (YouTube: 130 to 145 kbps for both channels), else 96 kbps | The source's own, 48 kHz | Medium: below |
 

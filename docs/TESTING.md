@@ -37,6 +37,7 @@ instead of asking someone what the screen shows. Only `localhost` works as the h
 | `tools/audio-test/station.py build \| air \| spots \| go SPOT` | the test station: a sealed grid 2 km up with jukeboxes for distance, walls, a door, a corner, a stereo pair and vacuum; `go` puts the player at a listening spot |
 | `tools/audio-test/gen-samples.sh` | makes the reference WAVs that `!jb sample <name>` plays (`SamplesFolder` in `MMusic.cfg`) |
 | `dotnet run --project tools/lyrics-test -- <videoId>[:seconds] ...` | the plugin's lyrics lookup outside the game; prints source, line count and timings, not the words |
+| `dotnet run -c Release --project tools/codec-test [-- <song> ...]` | the ADPCM encoder against the mod's own decoder outside the game: every packet compared, odd signals, cut packets; with songs, how far the noise is under what the music masks. Run it after any change to either `LpcAdpcm.cs` |
 | `tools/mod-sync.sh` | copies the mod to its publish repo and compiles it like the game (`semod check`) |
 
 Details, scenarios and measured results: [tools/audio-test/README.md](../tools/audio-test/README.md).

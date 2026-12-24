@@ -50,7 +50,7 @@ namespace MMusic.Streaming
         private readonly Dictionary<(long, byte), ModStream> m_modEncoders = new Dictionary<(long, byte), ModStream>();
         private readonly List<(long, byte)> m_modStale = new List<(long, byte)>();
         private readonly short[] m_modPcm = new short[AudioFormat.SamplesPerFrame];
-        private readonly byte[] m_modBlock = new byte[BlockAdpcm.PayloadBytes(AudioFormat.SamplesPerFrame)];
+        private readonly byte[] m_modBlock = new byte[LpcAdpcmEncoder.MaxBytes];
         // This tick's Opus messages by session, shared by every listener with the same volume.
         private readonly Dictionary<long, byte[]> m_opusPackets = new Dictionary<long, byte[]>();
         private readonly List<ModProtocol.Speaker> m_speakers = new List<ModProtocol.Speaker>();
@@ -60,7 +60,7 @@ namespace MMusic.Streaming
 
         private sealed class ModStream
         {
-            public readonly BlockAdpcmEncoder Encoder = new BlockAdpcmEncoder();
+            public readonly LpcAdpcmEncoder Encoder = new LpcAdpcmEncoder();
             public long LastUsed = -1;
             public long PacketTick = -1;
             public byte[] Packet;
