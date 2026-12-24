@@ -43,7 +43,7 @@ namespace MMusicSpeaker
     public partial class MusicClient : MySessionComponentBase
     {
         private const ushort Channel = 47213;
-        private const byte Version = 9;        // must match the plugin's ModProtocol.Version; raised with any layout change
+        private const byte Version = 11;       // must match the plugin's ModProtocol.Version; raised with any layout change
         private const byte Hello = 1;
         private const byte Audio = 2;
         private const int AudioHeader = 19;

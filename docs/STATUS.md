@@ -15,7 +15,7 @@ Last updated: 2026-12-21.
 
 **Built in this repo, not published in the mod yet:** now-playing screens, lyrics, screen search, the host
 playing through its own mod (`IsHost`), and the mod's split into files by concern (2026-12-21: a pure move, checked
-in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). The Workshop build (`7bdb8ba`) speaks protocol 3 and this plugin protocol 9, so they don't work together: publish the mod with the plugin.
+in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spots match the earlier results). The Workshop build (`7bdb8ba`) speaks protocol 3 and this plugin protocol 11, so they don't work together: publish the mod with the plugin.
 
 ## Features
 
@@ -35,7 +35,7 @@ in game: a 1 kHz tone at 2.5 m and the walls, closed door, corner and vacuum spo
 | Seek, replay, loop, volume slider | yes | yes | — |
 | The next track downloaded ahead, all jukeboxes in one line of downloads ([ARCHITECTURE.md](ARCHITECTURE.md#the-next-track-ahead-and-one-line-of-downloads)) | yes | on the Pulsar bench, two uncached songs: 5.1 s from the end of one to the start of the next before, none now; a skip to a downloaded one 4.1 s before, 0.05 s now | the limits with several jukeboxes and a failing yt-dlp, seen only outside the game (fake yt-dlp) |
 | The two tracks after the next one looked up ahead, so several skips in a row are quick | yes | on the Pulsar bench, 3 skips in a row 1.5 s apart, 40 s into a song: at most 0.66 s of silence | — |
-| Screen search (YouTube Music) | yes | yes, with the screen's own keyboard | typing on the real keyboard; the input block from a DS; wheel scrolling of results |
+| Screen search (YouTube Music); a song has one picture in the search, on its album, in the queue and as the cover; full results per kind; artist pages with Play (their mix), all albums and "See all" | yes | yes, with the screen's own keyboard; every filter, the artist buttons and Back pressed through the script's own pointer handlers; pictures compared across all four, and fetched again after 350 others | typing on the real keyboard; the input block from a DS; wheel scrolling of results |
 | Stereo pairs | yes | yes (pause/resume cycles, levels within 2 dB) | links are kept in memory only, lost on restart |
 | Stereo pairs stay in step after seeks and stalls (frame numbers on packets, one timeline in the mod) | yes | on the Pulsar bench, OpenAL ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-mmusicspeaker)) | XAudio2 mode; a DS client over the network (jitter); plugin and mod unpublished |
 | XAudio2 mode (Windows, Proton) | yes | not since the 8-speaker change | a listen on a real Windows client |

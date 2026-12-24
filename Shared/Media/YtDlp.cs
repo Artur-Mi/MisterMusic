@@ -15,6 +15,7 @@ namespace MMusic.Media
         public string Uploader;
         public int DurationSeconds;   // 0 = unknown/live
         public string RequestedBy;
+        public string ArtUrl;         // its picture, as on the page it was picked from (ArtUrl.Standard); null: the video's frame
         public string LocalPath;      // a test sample from Config.SamplesFolder: ffmpeg reads it, no yt-dlp
 
         public string Url => LocalPath ?? "https://www.youtube.com/watch?v=" + Id;

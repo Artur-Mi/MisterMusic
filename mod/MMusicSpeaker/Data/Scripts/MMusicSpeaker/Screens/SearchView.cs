@@ -25,6 +25,7 @@ namespace MMusicSpeaker
         public string Id, Title, Subtitle;
         public uint Thumb;
         public SearchItemData[] Items;
+        public readonly Dictionary<byte, SearchResultData> Full = new Dictionary<byte, SearchResultData>();   // of a search: all of one kind
     }
 
     public static partial class Screens
@@ -33,7 +34,7 @@ namespace MMusicSpeaker
         public static readonly Color CoverTint = new Color(204, 204, 204);
 
         public const byte SearchMsg = 8, PageMsg = 9, EnqueueMsg = 10, InputBlockMsg = 11, NoticeMsg = 12;
-        public const byte KindSong = 1, KindVideo = 2, KindAlbum = 3, KindArtist = 4, KindPlaylist = 5;
+        public const byte KindSong = 1, KindVideo = 2, KindAlbum = 3, KindArtist = 4, KindPlaylist = 5, KindMore = 6;
         public const byte PageSearch = 1, PageAlbum = 2, PagePlaylist = 3, PageArtist = 4;
         private const int PageHeader = 6;
         private const int BlockRefreshTicks = 120;   // the server unblocks 5 s after the last refresh
@@ -120,8 +121,8 @@ namespace MMusicSpeaker
             catch (Exception) { }
         }
 
-        /// <summary>Asks for a search (or, with <paramref name="browse"/>, a page); the id to wait for.</summary>
-        public static int SendSearch(long sessionId, long screenId, bool browse, string text)
+        /// <summary>Asks for a search (or, with <paramref name="browse"/>, a page); the id to wait for. <paramref name="kind"/>: only this kind, more of it.</summary>
+        public static int SendSearch(long sessionId, long screenId, bool browse, string text, byte kind = 0)
         {
             if (SendToServer == null) return 0;
             s_nextRequest = s_nextRequest % 65535 + 1;
@@ -131,18 +132,20 @@ namespace MMusicSpeaker
             b.Add((byte)s_nextRequest);
             b.Add((byte)(s_nextRequest >> 8));
             b.Add((byte)(browse ? 2 : 1));
+            b.Add(kind);
             PutString(b, text, 200);
             SendToServer(b.ToArray());
             return s_nextRequest;
         }
 
-        /// <summary>Mode: 1 add, 2 play now, 3 add the page's songs, 4 play them now.</summary>
-        public static void SendEnqueue(byte mode, long sessionId, long screenId, string id)
+        /// <summary>Mode: 1 add, 2 play now, 3 add the page's songs, 4 play them now. <paramref name="thumb"/>: the picture on the row.</summary>
+        public static void SendEnqueue(byte mode, long sessionId, long screenId, string id, uint thumb = 0)
         {
             if (SendToServer == null || string.IsNullOrEmpty(id)) return;
             var b = new List<byte>(64) { EnqueueMsg, mode };
             PutInt64(b, sessionId);
             PutInt64(b, screenId);
+            for (int k = 0; k < 4; k++) b.Add((byte)(thumb >> (8 * k)));
             PutString(b, id, 100);
             SendToServer(b.ToArray());
         }
@@ -204,7 +207,7 @@ namespace MMusicSpeaker
     {
         private const byte ActSearchMode = 103, ActFocus = 104, ActKey = 105, ActBack = 106, ActFilter = 107, ActOpen = 108,
                            ActAdd = 109, ActPlayItem = 110, ActPlayAll = 111, ActQueueAll = 112, ActKeysToggle = 113,
-                           ActBackspace = 114, ActSubmit = 115, ActShift = 116, ActClear = 117;
+                           ActBackspace = 114, ActSubmit = 115, ActShift = 116, ActClear = 117, ActAlbums = 118;
         private const int MaxQuery = 80;
 
         private sealed class PageView
@@ -223,6 +226,9 @@ namespace MMusicSpeaker
         private SearchResultData m_page;
         private byte m_filter;
         private int m_scroll;
+        private SearchResultData m_fullPage;      // the search a full one was asked for (FetchFull)
+        private byte m_fullKind;
+        private int m_fullRequest, m_fullTries, m_fullTick = -1000;
         private int m_rowsShown, m_rowsTotal;
         private readonly List<PageView> m_back = new List<PageView>();
         private int m_backHeld = -1;
@@ -249,10 +255,11 @@ namespace MMusicSpeaker
                 case ActClear: m_query = ""; Screens.SetTyping(this); return true;
                 case ActSubmit: Submit(); return true;
                 case ActBack: GoBack(); return true;
-                case ActFilter: m_filter = (byte)b.Arg; m_scroll = 0; return true;
+                case ActFilter: m_filter = (byte)b.Arg; m_scroll = 0; m_fullTries = 0; return true;
             }
             Screens.SetTyping(null);   // anything else ends typing
-            SearchItemData item = m_page != null && b.Arg >= 0 && b.Arg < m_page.Items.Length ? m_page.Items[b.Arg] : null;
+            SearchResultData listed = Listed;
+            SearchItemData item = listed != null && b.Arg >= 0 && b.Arg < listed.Items.Length ? listed.Items[b.Arg] : null;
             long session = m_state != null ? m_state.SessionId : 0;
             long screen = m_modBlock != null ? m_modBlock.EntityId : 0;
             switch (b.Action)
@@ -262,13 +269,14 @@ namespace MMusicSpeaker
                     m_back.Add(new PageView { Page = m_page, Filter = m_filter, Scroll = m_scroll });
                     if (m_back.Count > 12) m_back.RemoveAt(0);
                     m_request = Screens.SendSearch(session, screen, true, item.Id);
-                    m_loadingTitle = item.Title;
+                    m_loadingTitle = item.Kind == Screens.KindMore ? item.Section : item.Title;
                     m_page = null;
                     m_filter = 0;
                     m_scroll = 0;
                     return true;
-                case ActAdd: if (item != null) Screens.SendEnqueue(1, session, screen, item.Id); return true;
-                case ActPlayItem: if (item != null) Screens.SendEnqueue(2, session, screen, item.Id); return true;
+                case ActAlbums: m_scroll = b.Arg; return true;
+                case ActAdd: if (item != null) Screens.SendEnqueue(1, session, screen, item.Id, item.Thumb); return true;
+                case ActPlayItem: if (item != null) Screens.SendEnqueue(2, session, screen, item.Id, item.Thumb); return true;
                 case ActQueueAll: if (m_page != null) Screens.SendEnqueue(3, session, screen, m_page.Id); return true;
                 case ActPlayAll: if (m_page != null) Screens.SendEnqueue(4, session, screen, m_page.Id); return true;
             }
@@ -375,6 +383,7 @@ namespace MMusicSpeaker
         {
             SearchResultData arrived = Screens.TakeResult(m_request);
             if (arrived != null) { m_page = arrived; m_request = 0; m_scroll = 0; }
+            FetchFull();
 
             float w = m_view.Width, h = m_view.Height;
             float u = Math.Min(w, h);
@@ -519,32 +528,32 @@ namespace MMusicSpeaker
         private static bool Playable(byte kind) { return kind == Screens.KindSong || kind == Screens.KindVideo; }
 
         // One entry of the list: a section heading (Item -1) or a row.
-        private struct Entry { public int Item; public string Heading; }
+        private struct Entry { public int Item; public string Heading; public int More; }   // Item, or a heading with Item -1; More: its "see all" item, or -1
         private readonly List<Entry> m_entries = new List<Entry>();
+        private int m_albumsRow;   // where the heading "Albums" is on an artist's page
 
         private void DrawResults(MySpriteDrawFrame frame, RectangleF r, float rh, int hover)
         {
-            SearchResultData page = m_page;
+            SearchResultData page = m_page, listed = Listed;
             float y = r.Y;
             float gap = rh * 0.25f;
 
             if (page.Kind == Screens.PageSearch)
             {
-                // Filter chips: All, then each kind there is.
-                float ch = rh * 0.85f, cx = r.X;
+                // Filter chips: All, then each kind, narrower if they don't fit.
+                float ch = rh * 0.85f, cx = r.X, all = 0;
+                for (byte k = 0; k <= Screens.KindPlaylist; k++) all += Measure(ChipName(k), ch * 0.55f) + ch * 0.9f + (k > 0 ? gap : 0);
+                float fit = Math.Min(1f, r.Width / all);
                 for (byte k = 0; k <= Screens.KindPlaylist; k++)
                 {
-                    if (k != 0 && !HasKind(page, k)) continue;
-                    string label = k == 0 ? "All" : KindName(k) + "s";
-                    float cw = Measure(label, ch * 0.55f) + ch * 0.9f;
-                    if (cx + cw > r.Right) break;
+                    float ct = ch * 0.55f * fit, cw = Measure(ChipName(k), ct) + ch * 0.9f * fit;
                     var chip = new RectangleF(cx, y, cw, ch);
                     int index = m_buttons.Count;
                     m_buttons.Add(new Button { Rect = chip, Action = ActFilter, Arg = k });
                     bool on = m_filter == k, hot = index == hover;
                     frame.Add(Sprite("SquareSimple", chip.Center, chip.Size, on ? m_foregroundColor : hot ? Fill(0.35f) : Fill(0.15f)));
-                    Text(frame, label, new Vector2(chip.Center.X, chip.Y + (ch - ch * 0.55f * 1.25f) / 2), ch * 0.55f, on ? m_backgroundColor : m_foregroundColor, TextAlignment.CENTER, cw);
-                    cx += cw + gap;
+                    Text(frame, ChipName(k), new Vector2(chip.Center.X, chip.Y + (ch - ct * 1.25f) / 2), ct, on ? m_backgroundColor : m_foregroundColor, TextAlignment.CENTER, cw);
+                    cx += cw + gap * fit;
                 }
                 y += ch + gap;
             }
@@ -560,12 +569,28 @@ namespace MMusicSpeaker
                 Text(frame, page.Title, new Vector2(tx, y), rh * 0.62f, m_foregroundColor, TextAlignment.LEFT, tw);
                 Text(frame, page.Subtitle, new Vector2(tx, y + rh * 0.72f), rh * 0.42f, Dim(0.65f), TextAlignment.LEFT, tw);
                 bool any = false;
-                foreach (SearchItemData i in page.Items) if (Playable(i.Kind)) { any = true; break; }
-                if (any)
+                int albums = -1;   // artists: the "see all" of their albums, else the first album
+                for (int i = page.Items.Length - 1; i >= 0; i--)
                 {
-                    float bw = Math.Min(tw * 0.48f, rh * 3.6f), by = y + hh - rh * 0.85f;
-                    DrawWideButton(frame, new RectangleF(tx, by, bw, rh * 0.85f), ActPlayAll, "Play all", "play", hover);
-                    DrawWideButton(frame, new RectangleF(tx + bw + gap, by, bw, rh * 0.85f), ActQueueAll, "Queue all", "+", hover);
+                    if (Playable(page.Items[i].Kind)) any = true;
+                    if (page.Items[i].Section == "Albums") albums = i;
+                }
+                float bw = Math.Min(tw * 0.48f, rh * 3.6f), by = y + hh - rh * 0.85f;
+                if (page.Kind == Screens.PageArtist)
+                {
+                    // One Play, for the artist's mix: a page of songs, albums and videos has no "all" to play or queue.
+                    if (any) DrawWideButton(frame, new RectangleF(tx, by, bw, rh * 0.85f), ActPlayAll, 0, "Play", "play", hover);
+                    if (albums >= 0)
+                    {
+                        bool more = page.Items[albums].Kind == Screens.KindMore;
+                        DrawWideButton(frame, new RectangleF(any ? tx + bw + gap : tx, by, bw, rh * 0.85f), more ? ActOpen : ActAlbums,
+                                       more ? albums : m_albumsRow, "Albums", "list", hover);
+                    }
+                }
+                else if (any)
+                {
+                    DrawWideButton(frame, new RectangleF(tx, by, bw, rh * 0.85f), ActPlayAll, 0, "Play all", "play", hover);
+                    DrawWideButton(frame, new RectangleF(tx + bw + gap, by, bw, rh * 0.85f), ActQueueAll, 0, "Queue all", "+", hover);
                 }
                 y += hh + gap;
             }
@@ -573,17 +598,20 @@ namespace MMusicSpeaker
             // The rows, with section headings on artist pages
             m_entries.Clear();
             string section = null;
-            for (int i = 0; i < page.Items.Length; i++)
+            for (int i = 0; i < listed.Items.Length; i++)
             {
-                SearchItemData it = page.Items[i];
-                if (m_filter != 0 && it.Kind != m_filter && !(m_filter == Screens.KindSong && it.Kind == Screens.KindSong)) continue;
+                SearchItemData it = listed.Items[i];
+                if (m_filter != 0 && it.Kind != m_filter) continue;
                 if (page.Kind == Screens.PageArtist && !string.IsNullOrEmpty(it.Section) && it.Section != section)
                 {
                     section = it.Section;
-                    m_entries.Add(new Entry { Item = -1, Heading = section });
+                    if (section == "Albums") m_albumsRow = m_entries.Count;
+                    m_entries.Add(new Entry { Item = -1, Heading = section, More = it.Kind == Screens.KindMore ? i : -1 });
                 }
-                m_entries.Add(new Entry { Item = i });
+                if (it.Kind != Screens.KindMore) m_entries.Add(new Entry { Item = i, More = -1 });
             }
+            if (LoadingFull) m_entries.Add(new Entry { Item = -1, Heading = "Loading more...", More = -1 });
+            else if (m_entries.Count == 0) m_entries.Add(new Entry { Item = -1, Heading = "No " + ChipName(m_filter).ToLower() + " found", More = -1 });
             int visible = Math.Max(1, (int)((r.Bottom - y) / rh));
             m_rowsShown = visible;
             m_rowsTotal = m_entries.Count;
@@ -595,12 +623,29 @@ namespace MMusicSpeaker
                 if (en.Item < 0)
                 {
                     Text(frame, en.Heading, new Vector2(r.X, y + rh * 0.3f), rh * 0.5f, Dim(0.75f), TextAlignment.LEFT, r.Width);
+                    if (en.More >= 0)
+                    {
+                        float aw = Measure("See all", rh * 0.4f) + rh * 0.7f;
+                        DrawHeaderButton(frame, new RectangleF(r.Right - gap - aw, y + rh * 0.18f, aw, rh * 0.69f), ActOpen, "See all", hover, en.More);
+                    }
                     y += rh;
                     continue;
                 }
-                DrawRow(frame, new RectangleF(r.X, y, r.Width - gap, rh * 0.92f), page.Items[en.Item], en.Item, page.Kind, hover);
+                DrawRow(frame, new RectangleF(r.X, y, r.Width - gap, rh * 0.92f), listed.Items[en.Item], en.Item, page.Kind, hover);
                 y += rh;
             }
+            // The pictures this screen lacks: the page's own and those of the rows in view, then of the rows around them. Not
+            // of all: a long page has more than the mod keeps.
+            if (m_modBlock != null && CameraWithin(QueueRange))
+            {
+                m_thumbs.Clear();
+                AddThumb(page.Thumb);
+                AddThumbs(listed, m_scroll, m_scroll + visible);
+                AddThumbs(listed, m_scroll + visible, m_scroll + visible + 40);
+                AddThumbs(listed, m_scroll - 10, m_scroll);
+                Screens.WantThumbs(m_state != null ? m_state.SessionId : 0, m_modBlock.EntityId, m_thumbs);
+            }
+
             // Scroll bar
             if (m_entries.Count > visible)
             {
@@ -612,10 +657,48 @@ namespace MMusicSpeaker
             }
         }
 
-        private static bool HasKind(SearchResultData page, byte kind)
+        private void AddThumbs(SearchResultData listed, int from, int to)
         {
-            foreach (SearchItemData i in page.Items) if (i.Kind == kind) return true;
-            return false;
+            for (int e = Math.Max(0, from); e < Math.Min(m_entries.Count, to); e++)
+                if (m_entries[e].Item >= 0) AddThumb(listed.Items[m_entries[e].Item].Thumb);
+        }
+
+        private static string ChipName(byte kind) { return kind == 0 ? "All" : KindName(kind) + "s"; }
+
+        /// <summary>What the rows come from: the page, or, with a filter on, the full search for that kind once it's here.</summary>
+        private SearchResultData Listed
+        {
+            get
+            {
+                SearchResultData full;
+                return m_page != null && m_filter != 0 && m_page.Full.TryGetValue(m_filter, out full) ? full : m_page;
+            }
+        }
+
+        /// <summary>
+        /// A search holds only a few of each kind. With a filter on, this gets the full search for that kind, once; the
+        /// few stay on the screen until then, and for good if it fails three times.
+        /// </summary>
+        private void FetchFull()
+        {
+            SearchResultData full = Screens.TakeResult(m_fullRequest);
+            if (full != null)
+            {
+                m_fullRequest = 0;
+                if (full.Status != 2) m_fullPage.Full[m_fullKind] = full;
+            }
+            else if (m_fullRequest != 0 && Screens.Tick - m_fullTick > 1200) m_fullRequest = 0;   // lost
+            if (m_fullRequest != 0 || !LoadingFull || Screens.Tick - m_fullTick < 60) return;
+            if (m_fullTries++ >= 3) { m_page.Full[m_filter] = m_page; return; }
+            m_fullTick = Screens.Tick;
+            m_fullPage = m_page;
+            m_fullKind = m_filter;
+            m_fullRequest = Screens.SendSearch(m_state != null ? m_state.SessionId : 0, m_modBlock != null ? m_modBlock.EntityId : 0, false, m_page.Id, m_filter);
+        }
+
+        private bool LoadingFull
+        {
+            get { return m_page != null && m_page.Kind == Screens.PageSearch && m_page.Status == 0 && m_filter != 0 && !m_page.Full.ContainsKey(m_filter); }
         }
 
         private void DrawRow(MySpriteDrawFrame frame, RectangleF row, SearchItemData it, int index, byte pageKind, int hover)
@@ -657,16 +740,18 @@ namespace MMusicSpeaker
                 frame.Add(Rotated("Triangle", new Vector2(row.Right - th * 0.3f, row.Center.Y), new Vector2(th * 0.25f, th * 0.25f), Dim(0.6f), MathHelper.PiOver2));
         }
 
-        private void DrawWideButton(MySpriteDrawFrame frame, RectangleF r, byte action, string label, string icon, int hover)
+        private void DrawWideButton(MySpriteDrawFrame frame, RectangleF r, byte action, int arg, string label, string icon, int hover)
         {
             int index = m_buttons.Count;
-            m_buttons.Add(new Button { Rect = r, Action = action });
+            m_buttons.Add(new Button { Rect = r, Action = action, Arg = arg });
             bool down = index == m_pressed, hot = index == hover || index == m_flashButton && Screens.Tick < m_flashUntil;
             frame.Add(Sprite("SquareSimple", r.Center, r.Size, down ? m_foregroundColor : hot ? Fill(0.4f) : Fill(0.22f)));
             Color fg = down ? m_backgroundColor : m_foregroundColor;
             float s = r.Height * 0.4f;
             var c = new Vector2(r.X + r.Height * 0.5f, r.Center.Y);
             if (icon == "play") frame.Add(Rotated("Triangle", c, new Vector2(s, s), fg, MathHelper.PiOver2));
+            else if (icon == "list")
+                for (int i = -1; i <= 1; i++) frame.Add(Sprite("SquareSimple", c + new Vector2(0, i * s * 0.38f), new Vector2(s, s * 0.18f), fg));
             else
             {
                 frame.Add(Sprite("SquareSimple", c, new Vector2(s, s * 0.2f), fg));

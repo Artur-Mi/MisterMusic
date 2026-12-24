@@ -17,9 +17,10 @@ namespace MMusic.Screens
     }
 
     /// <summary>
-    /// Fetches covers with ffmpeg, in the background, once per track.
-    /// YouTube: the video's hqdefault thumbnail (480x360, letterboxed 16:9). Its centre square is the album art of a
-    /// YouTube Music track (those videos show the square art between black bars), and the middle of an ordinary video.
+    /// Fetches covers and thumbnails with ffmpeg, in the background, once per picture.
+    /// YouTube: the picture of the row the song was picked from (Track.ArtUrl): the album art, or the video's frame. A song
+    /// queued by chat has only the frame. Its centre square is the album art of a YouTube Music art track (those videos
+    /// show the square art in the middle), and the middle of an ordinary video.
     /// Local files (SamplesFolder): the embedded cover picture, if any.
     /// Mods can't decode JPEG or PNG, so the server sends pixels.
     /// </summary>
@@ -51,12 +52,9 @@ namespace MMusic.Screens
             return null;
         }
 
-        /// <summary>
-        /// The picture for a track's small square in the queue; null for none. This size is the plain 16:9 frame, so the
-        /// centre square GetThumb cuts out of it is the album art of a YouTube Music track, as in Fetch.
-        /// </summary>
+        /// <summary>The picture for a track's small square in the queue, the same one its cover is made from; null for none.</summary>
         public string ThumbUrl(Track track) =>
-            m_config.ArtSize > 0 && track.LocalPath == null && IsVideoId(track.Id) ? "https://i.ytimg.com/vi/" + track.Id + "/mqdefault.jpg" : null;
+            m_config.ArtSize > 0 && track.LocalPath == null ? track.ArtUrl ?? ArtUrl.OfVideo(track.Id) : null;
 
         /// <summary>As many thumbs in the making as run at once: another GetThumb would only wait in line.</summary>
         public bool ThumbsBusy => m_thumbsPending.Count >= ThumbSlots;
@@ -86,7 +84,7 @@ namespace MMusic.Screens
                     try
                     {
                         var args = new List<string> { "-hide_banner", "-loglevel", "error", "-i", url, "-frames:v", "1",
-                            "-vf", "crop='min(iw,ih)':'min(iw,ih)',scale=" + ThumbSide + ":" + ThumbSide + ":flags=lanczos",
+                            "-vf", ArtUrl.Crop(url) + ",scale=" + ThumbSide + ":" + ThumbSide + ":flags=lanczos",
                             "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1" };
                         byte[] rgb = Run(args, ThumbSide * ThumbSide * 3);
                         if (rgb != null) result = new CoverImage { Id = ThumbId(url), Side = ThumbSide, Rgb565 = ToRgb565(rgb, ThumbSide) };
@@ -106,16 +104,8 @@ namespace MMusic.Screens
         private static string Key(Track track)
         {
             if (track.LocalPath != null) return "file:" + track.LocalPath;
-            return IsVideoId(track.Id) ? "yt:" + track.Id : null;
-        }
-
-        private static bool IsVideoId(string id)
-        {
-            if (id == null || id.Length != 11) return false;
-            foreach (char c in id)
-                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'))
-                    return false;
-            return true;
+            string url = track.ArtUrl ?? ArtUrl.OfVideo(track.Id);
+            return url != null ? "art:" + url : null;
         }
 
         private CoverImage Fetch(Track track, string key)
@@ -124,10 +114,12 @@ namespace MMusic.Screens
             string scale = "scale=" + side + ":" + side + ":flags=lanczos";
             var args = new List<string> { "-hide_banner", "-loglevel", "error" };
             if (track.LocalPath != null)
-                args.AddRange(new[] { "-i", track.LocalPath, "-an", "-frames:v", "1", "-vf", "crop='min(iw,ih)':'min(iw,ih)'," + scale });
+                args.AddRange(new[] { "-i", track.LocalPath, "-an", "-frames:v", "1", "-vf", ArtUrl.CentreSquare + "," + scale });
             else
-                args.AddRange(new[] { "-i", "https://i.ytimg.com/vi/" + track.Id + "/hqdefault.jpg", "-frames:v", "1",
-                                      "-vf", "crop=270:270:105:45," + scale });
+            {
+                string url = track.ArtUrl ?? ArtUrl.OfVideo(track.Id);
+                args.AddRange(new[] { "-i", ArtUrl.Large(url, side), "-frames:v", "1", "-vf", ArtUrl.Crop(url) + "," + scale });
+            }
             args.AddRange(new[] { "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1" });
 
             byte[] rgb = Run(args, side * side * 3);
@@ -194,7 +186,7 @@ namespace MMusic.Screens
             return q < 0 ? 0 : q > max ? max : q;
         }
 
-        /// <summary>FNV-1a: the same track gives the same id, so a client never needs one cover twice.</summary>
+        /// <summary>FNV-1a: the same picture gives the same id, so a client never needs one cover twice.</summary>
         private static uint Hash(string s)
         {
             uint h = 2166136261;

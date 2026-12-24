@@ -129,8 +129,9 @@ ones played before, dimmed, the last 200. Scroll with the mouse wheel or the bar
 from there: the order stays, only the highlight moves. The **×** removes a queued one. **Shuffle** and **Clear** are
 on top; Clear asks for a second tap. Without Acrux the queue is always open.
 
-Covers: the video's YouTube thumbnail, centre-cropped to a square (the album art, for YouTube Music tracks), fetched
-by the server's ffmpeg and sent once per track (128 px, RGB565, 32 KB). Local samples use their embedded cover.
+Covers: a song keeps the picture it had in the search or on the album, in the queue and as the cover. Songs queued by
+chat show the video's YouTube thumbnail, centre-cropped to a square (the album art, for most YouTube Music tracks). The
+server's ffmpeg fetches them, and each is sent once per player (128 px, RGB565, 32 KB). Local samples use their embedded cover.
 Config: `ScreenRange` (default 300 m: who gets screen data, and how far a screen may be from its jukebox), `ArtSize`
 (default 128; 0 = no covers). Pause holds the track for as long as YouTube keeps the download open; a long pause may
 end the track.
@@ -141,9 +142,11 @@ With Acrux, a screen also searches YouTube Music. Tap the magnifier at the top r
 an idle screen). The player shrinks to a bar at the bottom: cover, title, play/pause and skip; tap the bar or its ▲ to
 bring the player back. Type with your keyboard while the box is lit: walking, the toolbar and the game's menu keys are
 off until you press Enter (search), Esc, tap elsewhere or look away. Or type on the screen's own keyboard (⌨ shows or
-hides it). Results come as artists, songs, videos, albums and playlists, with filter chips on top. Tap an artist,
-album or playlist to open it (◀ goes back), **+** to queue a song, or **Queue all** on a page. **▶** and **Play all**
-play now and replace the queue; to keep it, add. Picks go to the screen's jukebox, under your name. Each player
+hides it). Results come as artists, songs, videos, albums and playlists, a few of each; the buttons on top
+(**Albums**, **Songs**...) show up to 40 of one kind. Tap an artist, album or playlist to open it (◀ goes back), **+** to
+queue a song, or **Queue all** on an album or playlist. **▶** and **Play all** play now and replace the queue; to keep it, add.
+On an artist's page, **Play** plays about 50 of their best known songs, mixed anew each time, **Albums** opens all their
+albums (up to 100), and **See all** the rest of a section. Picks go to the screen's jukebox, under your name. Each player
 browses on their own; others at the same screen keep seeing the player.
 
 ### Lyrics

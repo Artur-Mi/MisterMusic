@@ -94,18 +94,21 @@ namespace MMusic.Net
     /// Search (client → server): search YouTube Music, or open a page of it, for a screen's search view.
     ///   [0] 8, [1] 1, [2..9] session id, [10..17] screen entity id (checked as for Control)
     ///   [18..19] request id (UInt16: the client shows only its latest), [20] 1 search / 2 open a page
-    ///   [21..]   the query, or the page's browse id (string)
+    ///   [21] of a search: 0 a few of each kind, else only this ResultKind, more of it
+    ///   [22..]   the query, or the id (string) of the row to open: a browse id, or a "see all" row's
     ///
     /// Page (server → client): the answer to a Search, in chunks like Lyrics.
     ///   [0] 9, [1] 1, [2..3] request id, [4] chunk index, [5] chunk count, [6..] bytes of the document:
     ///            status (0 found, 1 nothing, 2 failed), page kind (MusicSearch.PageKind), id, title, subtitle
-    ///            (strings), header thumb id (UInt32, 0 none), item count (UInt16), then per item: kind (ResultKind),
-    ///            id, title, subtitle, section (strings), duration s (UInt16), thumb id (UInt32). Thumbs arrive as Art
-    ///            messages (32 px) after the page, as ffmpeg makes them.
+    ///            (strings), header thumb id (UInt32, 0 none), item count (UInt16), then per item: kind (ResultKind;
+    ///            More opens the whole of its section),
+    ///            id, title, subtitle, section (strings), duration s (UInt16), thumb id (UInt32). The screen asks for the thumbs
+    ///            it lacks (ThumbsWanted).
     ///
     /// Enqueue (client → server): [0] 10, [1] mode (1 add, 2 play now, 3 add the page's songs, 4 play the page's
-    ///   songs now; both plays replace the queue), [2..9] session id, [10..17] screen entity id, [18..] id (string): a video id from a page the
-    ///   server sent this player, or that page's id. The server queues only what it found itself.
+    ///   songs now, or an artist's mix; both plays replace the queue), [2..9] session id, [10..17] screen entity id, [18..21] the row's thumb id (UInt32,
+    ///   0 for a page), [22..] id (string): a video id from a page the server sent this player, or that page's id. The
+    ///   server queues only what it found itself; the thumb id says which page's row it was, so the song keeps its picture.
     ///
     /// InputBlock (client → server): [0] 11, [1] 1 typing / 0 done. The server blocks the player's movement and
     ///   hotkeys (MyVisualScriptLogicProvider.SetPlayerInputBlacklistState only works from the server), and
@@ -124,8 +127,8 @@ namespace MMusic.Net
     ///   (UInt16), [18] row count, then per row: entry id (UInt32: stays with the song wherever it moves; 0 for the one playing when nothing does), duration s
     ///   (UInt16), thumb id (UInt32, 0 none), title, uploader (strings)
     ///
-    /// ThumbsWanted (client → server): the thumbs of queue rows this screen lacks, most wanted first. Replaces the
-    ///   screen's last list; they arrive as Art messages (32 px), as ffmpeg makes them.
+    /// ThumbsWanted (client → server): the thumbs this screen lacks, of queue rows or of pages the server sent this
+    ///   player, most wanted first. Replaces the screen's last list; they arrive as Art messages (32 px), as ffmpeg makes them.
     ///   [0] 16, [1] 1, [2..9] session id, [10..17] screen entity id, [18] count, then the thumb ids (UInt32)
     /// </summary>
     public static class ModProtocol
@@ -146,7 +149,7 @@ namespace MMusic.Net
         /// </summary>
         public const long OpusServiceId = 4721303;
         public const long OpusRequestId = 4721304;
-        public const byte Version = 9;          // the mod's MusicClient.Version must match
+        public const byte Version = 11;         // the mod's MusicClient.Version must match
         public const uint Before = 0x80000000;  // with an entry id: its row is above the song playing
         public const byte Hello = 1;
         public const byte Audio = 2;
@@ -163,7 +166,7 @@ namespace MMusic.Net
         public const byte OpusAudio = 13;   // server → client: Audio for players who take Opus
         public const byte QueueLook = 14;    // client → server: the part of the queue a screen shows
         public const byte QueueRows = 15;    // server → client: the songs there
-        public const byte ThumbsWanted = 16; // client → server: thumbs of queue rows the client lacks
+        public const byte ThumbsWanted = 16; // client → server: thumbs the client lacks
         public const byte HelloTakesOpus = 1;
         public const int OpusHeader = 22;
         public const int OpusSpeakerBytes = 13;

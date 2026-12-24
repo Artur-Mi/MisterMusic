@@ -24,7 +24,7 @@ namespace MMusic.Screens
     /// </summary>
     internal sealed partial class ScreenSync
     {
-        private const int MaxPagesKept = 12;            // per player: what Enqueue may name
+        private const int MaxPagesKept = 30;            // per player: what Enqueue may name
         private const int BlockTicks = 60 * 5;          // controls unblock this long after the last "typing"
         private const double SearchEveryMs = 700;
 
@@ -32,10 +32,7 @@ namespace MMusic.Screens
         {
             public readonly Dictionary<string, SearchPage> Pages = new Dictionary<string, SearchPage>();
             public readonly LinkedList<string> PageOrder = new LinkedList<string>();
-            public readonly Dictionary<string, SearchItem> Items = new Dictionary<string, SearchItem>();
-            public readonly List<string> Thumbs = new List<string>();   // URLs still being made, to send when ready
-            public readonly HashSet<uint> ThumbsSent = new HashSet<uint>();
-            public DateTime LastSearch;
+            public DateTime LastSearch, LastFull;
             public int Busy;
         }
 
@@ -92,24 +89,35 @@ namespace MMusic.Screens
 
         private void OnSearch(ulong steamId, byte[] p)
         {
-            if (p.Length < 23) return;
+            if (p.Length < 24) return;
             long sessionId = ModProtocol.ReadInt64(p, 2);
             long screenId = ModProtocol.ReadInt64(p, 10);
             int requestId = ModProtocol.ReadUInt16(p, 18);
             bool browse = p[20] == 2;
-            int o = 21;
+            ResultKind? kind = !browse && p[21] >= (int)ResultKind.Song && p[21] <= (int)ResultKind.Playlist ? (ResultKind)p[21] : (ResultKind?)null;
+            int o = 22;
             string text = ModProtocol.ReadString(p, ref o, 200)?.Trim();
             if (string.IsNullOrEmpty(text)) return;
             if (ScreenJukebox(steamId, sessionId, screenId, out _) == null) { Notice(steamId, "Stand at the screen, near a jukebox you may use."); return; }
 
             SearchState state = StateOf(steamId);
             DateTime now = DateTime.UtcNow;
-            if (state.Busy > 0 || (now - state.LastSearch).TotalMilliseconds < SearchEveryMs)
+            // Keep the API calm. Full searches of one kind are counted apart: the screen sends those by itself, and they
+            // mustn't refuse the page a player opens meanwhile.
+            if (state.Busy >= 2 || (now - (kind == null ? state.LastSearch : state.LastFull)).TotalMilliseconds < SearchEveryMs)
             {
-                SendPage(steamId, requestId, null, 2);   // the client asks again by hand; keep the API calm
+                SendPage(steamId, requestId, null, 2);
                 return;
             }
-            state.LastSearch = now;
+            if (kind == null) state.LastSearch = now; else state.LastFull = now;
+            SearchItem more = null;
+            SearchPage artist = null;
+            if (browse && text.StartsWith(MusicSearch.MorePrefix, StringComparison.Ordinal))
+            {
+                more = FindItem(state, text, 0);
+                artist = state.Pages.Values.FirstOrDefault(x => x.Items.Contains(more));
+                if (more == null || artist == null) { SendPage(steamId, requestId, null, 2); return; }
+            }
             state.Busy++;
             Task.Run(() =>
             {
@@ -117,7 +125,7 @@ namespace MMusic.Screens
                 byte status = 0;
                 try
                 {
-                    page = browse ? MusicSearch.Browse(text) : MusicSearch.Search(text);
+                    page = more != null ? MusicSearch.More(more, artist) : browse ? MusicSearch.Browse(text) : MusicSearch.Search(text, kind);
                     if (page.Items.Count == 0) status = 1;
                 }
                 catch (Exception ex)
@@ -145,10 +153,23 @@ namespace MMusic.Screens
                 state.Pages.Remove(state.PageOrder.First.Value);
                 state.PageOrder.RemoveFirst();
             }
-            state.Items.Clear();
-            foreach (SearchPage kept in state.Pages.Values)
-                foreach (SearchItem i in kept.Items)
-                    state.Items[i.Id] = i;
+        }
+
+        /// <summary>
+        /// The row a player picked. The same song can be on several pages, with another picture on each: the one with
+        /// <paramref name="thumb"/>, else the newest.
+        /// </summary>
+        private static SearchItem FindItem(SearchState state, string id, uint thumb)
+        {
+            SearchItem newest = null;
+            for (LinkedListNode<string> key = state.PageOrder.Last; key != null; key = key.Previous)
+                foreach (SearchItem i in state.Pages[key.Value].Items)
+                {
+                    if (i.Id != id) continue;
+                    if (CoverArt.ThumbId(i.ThumbUrl) == thumb) return i;
+                    newest = newest ?? i;
+                }
+            return newest;
         }
 
         private void SendPage(ulong steamId, int requestId, SearchPage page, byte status)
@@ -173,29 +194,18 @@ namespace MMusic.Screens
                 ModProtocol.PutUInt32(d, CoverArt.ThumbId(i.ThumbUrl));
             }
             m_jobs.Add(new ChunkJob { SteamId = steamId, Header = h.ToArray(), Data = d.ToArray() });
-
-            if (page == null) return;
-            SearchState state = StateOf(steamId);
-            var urls = new List<string>();
-            if (page.ThumbUrl != null) urls.Add(page.ThumbUrl);
-            urls.AddRange(page.Items.Select(i => i.ThumbUrl).Where(u => u != null));
-            foreach (string url in urls.Distinct())
-                if (!state.ThumbsSent.Contains(CoverArt.ThumbId(url)) && !state.Thumbs.Contains(url))
-                {
-                    state.Thumbs.Add(url);
-                    m_art.GetThumb(url);   // start making it
-                }
         }
 
         // ---- Queueing ----
 
         private void OnEnqueue(ulong steamId, byte[] p)
         {
-            if (p.Length < 20) return;
+            if (p.Length < 24) return;
             int mode = p[1];
             long sessionId = ModProtocol.ReadInt64(p, 2);
             long screenId = ModProtocol.ReadInt64(p, 10);
-            int o = 18;
+            uint thumb = ModProtocol.ReadUInt32(p, 18);
+            int o = 22;
             string id = ModProtocol.ReadString(p, ref o, 100);
             if (string.IsNullOrEmpty(id)) return;
             DateTime now = DateTime.UtcNow;
@@ -207,23 +217,29 @@ namespace MMusic.Screens
             if (!m_search.TryGetValue(steamId, out SearchState state)) return;
 
             List<SearchItem> picked;
+            string mix = null;
             if (mode == 3 || mode == 4)
             {
                 if (!state.Pages.TryGetValue(id, out SearchPage page)) return;
                 picked = page.Playable.Take(Math.Max(1, m_config.MaxPlaylistEntries)).ToList();
+                if (mode == 4) mix = page.MixId;   // an artist: their mix, not what happens to be on the page
             }
             else
             {
-                if (!state.Items.TryGetValue(id, out SearchItem item) || (item.Kind != ResultKind.Song && item.Kind != ResultKind.Video)) return;
+                SearchItem item = FindItem(state, id, thumb);
+                if (item == null || (item.Kind != ResultKind.Song && item.Kind != ResultKind.Video)) return;
                 picked = new List<SearchItem> { item };
             }
-            if (picked.Count == 0) { Notice(steamId, "Nothing to play there."); return; }
+            if (mix != null && state.Busy >= 2) { Notice(steamId, "One moment, still loading."); return; }
+            if (picked.Count == 0 && mix == null) { Notice(steamId, "Nothing to play there."); return; }
 
             bool now2 = mode == 2 || mode == 4;
             string requester = MySession.Static.Players.TryGetIdentityNameFromSteamId(steamId);
             long jbId = jb.EntityId;
-            ResolveTracks(picked).ContinueWith(t => m_searchDone.Enqueue(() =>
+            if (mix != null) state.Busy++;
+            ResolveTracks(picked, mix).ContinueWith(t => m_searchDone.Enqueue(() =>
             {
+                if (mix != null) state.Busy--;
                 List<Track> tracks = t.IsFaulted ? new List<Track>() : t.Result;
                 if (tracks.Count == 0)
                 {
@@ -244,25 +260,35 @@ namespace MMusic.Screens
         /// <summary>
         /// Tracks for the queue. Rows with a length (album and playlist pages) become tracks as they are; the rest (a
         /// search's rows have none) go through yt-dlp, as "!jb play" does, which also checks MaxTrackSeconds.
+        /// <paramref name="mix"/>: an artist's mix to play instead; <paramref name="items"/> if YouTube doesn't give it.
         /// </summary>
-        private Task<List<Track>> ResolveTracks(List<SearchItem> items)
+        private Task<List<Track>> ResolveTracks(List<SearchItem> items, string mix)
         {
             if (m_ytDlp == null) m_ytDlp = new YtDlp(m_config);
             YtDlp yt = m_ytDlp;
-            int max = m_config.MaxTrackSeconds;
+            int max = m_config.MaxTrackSeconds, most = Math.Max(1, m_config.MaxPlaylistEntries);
             return Task.Run(async () =>
             {
+                if (mix != null)
+                    try
+                    {
+                        List<SearchItem> songs = MusicSearch.Mix(mix);
+                        if (songs.Count > 0) items = songs.Take(most).ToList();
+                    }
+                    catch (Exception ex) { Log.Error("Getting an artist's mix failed", ex); }
                 var slots = new System.Threading.SemaphoreSlim(4);
                 var tasks = items.Select(async i =>
                 {
                     if (i.DurationS > 0)
                         return max > 0 && i.DurationS > max ? null
-                            : new Track { Id = i.Id, Title = i.Title, Uploader = i.Artist ?? "", DurationSeconds = i.DurationS };
+                            : new Track { Id = i.Id, Title = i.Title, Uploader = i.Artist ?? "", DurationSeconds = i.DurationS, ArtUrl = i.ThumbUrl };
                     await slots.WaitAsync().ConfigureAwait(false);
                     try
                     {
                         List<Track> found = await yt.ResolveAsync("https://www.youtube.com/watch?v=" + i.Id, 1).ConfigureAwait(false);
-                        return found.FirstOrDefault();
+                        Track track = found.FirstOrDefault();
+                        if (track != null) track.ArtUrl = i.ThumbUrl;
+                        return track;
                     }
                     catch { return null; }
                     finally { slots.Release(); }
@@ -346,7 +372,7 @@ namespace MMusic.Screens
                 MyVisualScriptLogicProvider.SetPlayerInputBlacklistState(control, identity, !blocked);
         }
 
-        /// <summary>Each tick: finished lookups, thumbs that are ready, and blocks that ran out.</summary>
+        /// <summary>Each tick: finished lookups, and blocks that ran out.</summary>
         private void UpdateSearch()
         {
             while (m_searchDone.TryDequeue(out Action done))
@@ -354,22 +380,6 @@ namespace MMusic.Screens
                 try { done(); }
                 catch (Exception ex) { Log.Error("Screen search failed", ex); }
             }
-            if (m_tick % 10 == 0)
-                foreach (KeyValuePair<ulong, SearchState> kv in m_search)
-                {
-                    List<string> pending = kv.Value.Thumbs;
-                    for (int i = pending.Count - 1; i >= 0; i--)
-                    {
-                        string url = pending[i];
-                        CoverImage img = m_art.GetThumb(url);
-                        if (img == null && !m_art.ThumbDone(url)) continue;
-                        pending.RemoveAt(i);
-                        if (img == null) continue;
-                        if (kv.Value.ThumbsSent.Count > 2000) kv.Value.ThumbsSent.Clear();
-                        if (!kv.Value.ThumbsSent.Add(img.Id)) continue;
-                        SendArt(kv.Key, img);
-                    }
-                }
             if (m_blockedUntil.Count > 0 && m_tick % 30 == 0)
                 foreach (ulong steamId in m_blockedUntil.Where(kv => kv.Value < m_tick).Select(kv => kv.Key).ToList())
                     SetBlocked(steamId, false);

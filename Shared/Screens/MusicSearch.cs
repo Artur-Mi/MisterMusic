@@ -7,11 +7,11 @@ using MMusic.Media;
 
 namespace MMusic.Screens
 {
-    public enum ResultKind : byte { Song = 1, Video = 2, Album = 3, Artist = 4, Playlist = 5 }
+    public enum ResultKind : byte { Song = 1, Video = 2, Album = 3, Artist = 4, Playlist = 5, More = 6 }
 
     public enum PageKind : byte { Search = 1, Album = 2, Playlist = 3, Artist = 4 }
 
-    /// <summary>One row of a search or a page: a song or video to play, or an album, artist or playlist to open.</summary>
+    /// <summary>One row of a search or a page: a song or video to play, or an album, artist or playlist to open. More: the rest of its section.</summary>
     public sealed class SearchItem
     {
         public ResultKind Kind;
@@ -20,8 +20,9 @@ namespace MMusic.Screens
         public string Subtitle;    // artist, album, year, plays...: what the app shows under the title
         public string Artist;      // songs and videos: who, for the queue's "uploader"
         public int DurationS;      // songs and videos; 0 when unknown
-        public string ThumbUrl;
+        public string ThumbUrl;    // an ArtUrl.Standard address, here and on the page: also the song's picture in the queue
         public string Section;     // the shelf it came from on an artist page ("Albums", "Singles & EPs"); null in a search
+        public string BrowseId, BrowseParams;   // More: the page to open
     }
 
     public sealed class SearchPage
@@ -31,6 +32,7 @@ namespace MMusic.Screens
         public string Title;
         public string Subtitle;
         public string ThumbUrl;
+        public string MixId;       // artists: what their Play button plays (MusicSearch.Mix); null if YouTube has none
         public List<SearchItem> Items = new List<SearchItem>();
 
         /// <summary>The songs and videos on it, in order: what "play all" queues.</summary>
@@ -45,30 +47,123 @@ namespace MMusic.Screens
     {
         private const string Api = "https://music.youtube.com/youtubei/v1/";
         private const string Context = "{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20241211.01.00\",\"hl\":\"en\"}}";
-        public const int MaxItems = 60;
+        public const int MaxItems = 100;
 
-        public static SearchPage Search(string query)
+        private const int MaxFullSearch = 40;   // two answers of 20
+
+        /// <summary>
+        /// A search. Without <paramref name="kind"/>, what YouTube Music finds best, which is only a few of each kind; with
+        /// it, its full search for songs, videos, albums, artists or playlists.
+        /// </summary>
+        public static SearchPage Search(string query, ResultKind? kind = null)
         {
-            object root = MiniJson.Parse(Web.PostJson(Api + "search?prettyPrint=false",
-                "{\"context\":" + Context + ",\"query\":" + MiniJson.Quote(query) + "}"));
-            var page = new SearchPage { Kind = PageKind.Search, Id = query, Title = query };
+            string filter = kind != null ? ",\"params\":" + MiniJson.Quote(FilterOf(kind.Value)) : "";
+            object root = Post("search", "\"query\":" + MiniJson.Quote(query) + filter);
+            var page = new SearchPage { Kind = PageKind.Search, Id = kind == null ? query : "all:" + (int)kind + ":" + query, Title = query };
+            int max = kind == null ? MaxItems : MaxFullSearch;
+            var seen = new HashSet<string>();
+            while (true)
+            {
+                foreach (var d in Ordered(root))
+                {
+                    SearchItem item = null;
+                    if (d.TryGetValue("musicCardShelfRenderer", out object card)) item = FromCard(card);
+                    else if (d.TryGetValue("musicResponsiveListItemRenderer", out object row)) item = FromRow(row, null, known: kind);
+                    if (item != null && (kind == null || item.Kind == kind) && seen.Add(item.Id)) page.Items.Add(item);
+                    if (page.Items.Count >= max) break;
+                }
+                string next = kind != null && page.Items.Count < max ? Continuation(root) : null;
+                if (next == null) break;
+                root = Post("search", null, next);
+            }
+            Tidy(page);
+            return page;
+        }
+
+        /// <summary>What the web app's own Songs, Videos, Albums... buttons send: a filter, then "don't correct the spelling".</summary>
+        private static string FilterOf(ResultKind kind)
+        {
+            switch (kind)
+            {
+                case ResultKind.Song: return "EgWKAQIIAWoKEAkQChAFEAMQBA==";
+                case ResultKind.Video: return "EgWKAQIQAWoKEAkQChAFEAMQBA==";
+                case ResultKind.Album: return "EgWKAQIYAWoKEAkQChAFEAMQBA==";
+                case ResultKind.Artist: return "EgWKAQIgAWoKEAkQChAFEAMQBA==";
+                default: return "EgeKAQQoAEABagoQAxAEEAkQChAF";   // playlists people made
+            }
+        }
+
+        /// <summary>One call. <paramref name="continuation"/>: the next part of an earlier answer.</summary>
+        private static object Post(string endpoint, string body, string continuation = null)
+        {
+            string url = Api + endpoint + "?prettyPrint=false";
+            if (continuation != null)
+            {
+                string token = Uri.EscapeDataString(Uri.UnescapeDataString(continuation));
+                url += "&ctoken=" + token + "&continuation=" + token + "&type=next";
+            }
+            return MiniJson.Parse(Web.PostJson(url, "{\"context\":" + Context + (body != null ? "," + body : "") + "}"));
+        }
+
+        private static string Continuation(object root) =>
+            MiniJson.Str(MiniJson.FindAll(root, "nextContinuationData").FirstOrDefault(), "nextContinuationData", "continuation");
+
+        /// <summary>
+        /// The whole of a section of an artist's page, such as all albums, behind its ResultKind.More row. Most sections
+        /// show 10 there. YouTube Music gives at most 100, newest first for albums; asked for the next part it says there is none.
+        /// </summary>
+        public static SearchPage More(SearchItem more, SearchPage artist)
+        {
+            var page = new SearchPage { Kind = PageKind.Playlist, Id = more.Id, Title = more.Section, Subtitle = artist.Title, ThumbUrl = artist.ThumbUrl };
+            ResultKind? known = more.Section == "Videos" ? ResultKind.Video : (ResultKind?)null;
+            object root = Post("browse", "\"browseId\":" + MiniJson.Quote(more.BrowseId) +
+                                         (more.BrowseParams != null ? ",\"params\":" + MiniJson.Quote(more.BrowseParams) : ""));
             var seen = new HashSet<string>();
             foreach (var d in Ordered(root))
             {
-                SearchItem item = null;
-                if (d.TryGetValue("musicCardShelfRenderer", out object card)) item = FromCard(card);
-                else if (d.TryGetValue("musicResponsiveListItemRenderer", out object row)) item = FromRow(row, null);
-                if (item != null && seen.Add(item.Id)) page.Items.Add(item);
-                if (page.Items.Count >= MaxItems) break;
+                SearchItem item = d.TryGetValue("musicTwoRowItemRenderer", out object card) ? FromTwoRow(card, null)
+                                : d.TryGetValue("musicResponsiveListItemRenderer", out object row) ? FromRow(row, null, known: known) : null;
+                if (item != null && page.Items.Count < MaxItems && seen.Add(item.Id)) page.Items.Add(item);
             }
+            Tidy(page);
             return page;
+        }
+
+        /// <summary>
+        /// The songs behind the Play button of an artist's page (SearchPage.MixId): about 50 of their best known, all by
+        /// them, in another order each time. The web app's "radio" is another list, mostly of similar artists.
+        /// </summary>
+        public static List<SearchItem> Mix(string mixId)
+        {
+            object root = Post("next", "\"isAudioOnly\":true,\"playlistId\":" + MiniJson.Quote(mixId));
+            var songs = new List<SearchItem>();
+            var panel = MiniJson.FindAll(root, "playlistPanelRenderer").FirstOrDefault();
+            if (!(MiniJson.Path(panel, "playlistPanelRenderer", "contents") is List<object> rows)) return songs;
+            foreach (object row in rows)
+            {
+                // Some rows wrap a song and its video: the first is the one the app plays.
+                object r = MiniJson.Path(row, "playlistPanelVideoRenderer")
+                           ?? MiniJson.Path(row, "playlistPanelVideoWrapperRenderer", "primaryRenderer", "playlistPanelVideoRenderer");
+                string id = MiniJson.Str(r, "videoId"), title = MiniJson.Runs(MiniJson.Path(r, "title"));
+                if (id == null || string.IsNullOrWhiteSpace(title) || songs.Any(s => s.Id == id)) continue;
+                string length = MiniJson.Runs(MiniJson.Path(r, "lengthText")) ?? "";
+                songs.Add(new SearchItem
+                {
+                    Kind = ResultKind.Song,
+                    Id = id,
+                    Title = title.Trim(),
+                    Artist = (MiniJson.Runs(MiniJson.Path(r, "longBylineText")) ?? "").Split('•')[0].Trim(),
+                    DurationS = Clock.IsMatch(length) ? ParseClock(length) : 0,
+                    ThumbUrl = Thumb(MiniJson.Path(r, "thumbnail")) ?? ArtUrl.OfVideo(id),
+                });
+            }
+            return songs;
         }
 
         /// <summary>An album (MPREb...), playlist (VL...) or artist (UC...) page.</summary>
         public static SearchPage Browse(string browseId)
         {
-            object root = MiniJson.Parse(Web.PostJson(Api + "browse?prettyPrint=false",
-                "{\"context\":" + Context + ",\"browseId\":" + MiniJson.Quote(browseId) + "}"));
+            object root = Post("browse", "\"browseId\":" + MiniJson.Quote(browseId));
             var page = new SearchPage
             {
                 Id = browseId,
@@ -77,6 +172,8 @@ namespace MMusic.Screens
             };
             ReadHeader(root, page);
             string albumArtist = page.Kind == PageKind.Album ? page.Subtitle : null;
+            if (page.Kind == PageKind.Artist)
+                AddMore(page, "Top songs", MiniJson.Path(MiniJson.FindAll(root, "musicShelfRenderer").FirstOrDefault(), "musicShelfRenderer", "bottomEndpoint"));
             var seen = new HashSet<string>();
             foreach (var d in Ordered(root))
             {
@@ -97,6 +194,7 @@ namespace MMusic.Screens
                 {
                     string section = MiniJson.Runs(MiniJson.Path(shelf, "header", "musicCarouselShelfBasicHeaderRenderer", "title"));
                     if (page.Kind != PageKind.Artist || section == null) continue;   // album pages: "Other versions", "Releases for you"
+                    AddMore(page, section, MiniJson.Path(shelf, "header", "musicCarouselShelfBasicHeaderRenderer", "moreContentButton", "buttonRenderer", "navigationEndpoint"));
                     if (MiniJson.Path(shelf, "contents") is List<object> cards)
                         foreach (object c in cards)
                         {
@@ -106,8 +204,40 @@ namespace MMusic.Screens
                         }
                 }
             }
+            Tidy(page);
             return page;
         }
+
+        /// <summary>A More row ahead of a section's own, if YouTube has more of it: a discography (MPAD...) or a list of songs (VL...).</summary>
+        private static void AddMore(SearchPage page, string section, object endpoint)
+        {
+            string id = MiniJson.Str(endpoint, "browseEndpoint", "browseId");
+            if (id == null || !id.StartsWith("MPAD", StringComparison.Ordinal) && !id.StartsWith("VL", StringComparison.Ordinal)) return;
+            page.Items.Add(new SearchItem
+            {
+                Kind = ResultKind.More, Id = MorePrefix + page.Id + ":" + page.Items.Count, Title = "See all", Section = section,
+                BrowseId = id, BrowseParams = MiniJson.Str(endpoint, "browseEndpoint", "params"),
+            });
+        }
+
+        public const string MorePrefix = "more:";
+
+        /// <summary>
+        /// Titles on one line (some have line breaks, which would run into the next row), and for a song or video without a
+        /// picture of its own its video's frame, as it would get in the queue.
+        /// </summary>
+        private static void Tidy(SearchPage page)
+        {
+            foreach (SearchItem i in page.Items)
+            {
+                i.Title = OneLine(i.Title);
+                i.Subtitle = OneLine(i.Subtitle);
+            }
+            foreach (SearchItem i in page.Playable)
+                i.ThumbUrl = i.ThumbUrl ?? ArtUrl.OfVideo(i.Id);
+        }
+
+        private static string OneLine(string s) => s == null ? null : Regex.Replace(s, @"\s+", " ").Trim();
 
         // ---- Parsing ----
 
@@ -135,15 +265,15 @@ namespace MMusic.Screens
 
         private static readonly Regex Clock = new Regex(@"^(\d{1,2}:)?\d{1,2}:\d{2}$", RegexOptions.Compiled);
 
-        /// <summary>A list row: columns of text, a video id (to play) or a browse id (to open).</summary>
-        private static SearchItem FromRow(object r, string section, bool albumTrack = false)
+        /// <summary>A list row: columns of text, a video id (to play) or a browse id (to open). <paramref name="known"/>: its kind, on a page of one kind, whose rows don't say it.</summary>
+        private static SearchItem FromRow(object r, string section, bool albumTrack = false, ResultKind? known = null)
         {
             if (r == null) return null;
             var cols = new List<string>();
             if (MiniJson.Path(r, "flexColumns") is List<object> flex)
                 foreach (object c in flex) cols.Add(MiniJson.Runs(MiniJson.Path(c, "musicResponsiveListItemFlexColumnRenderer", "text")) ?? "");
             if (cols.Count == 0 || string.IsNullOrWhiteSpace(cols[0])) return null;
-            var item = new SearchItem { Title = cols[0].Trim(), Section = section, ThumbUrl = Thumb(r) };
+            var item = new SearchItem { Title = cols[0].Trim(), Section = section, ThumbUrl = Thumb(MiniJson.Path(r, "thumbnail")) };
 
             string videoId = MiniJson.Str(r, "playlistItemData", "videoId")
                              ?? MiniJson.Str(r, "overlay", "musicItemThumbnailOverlayRenderer", "content", "musicPlayButtonRenderer",
@@ -166,6 +296,7 @@ namespace MMusic.Screens
             if (NotMusic(kindWord)) return null;
             ResultKind? kind = KindOf(kindWord);
             if (kind != null) parts.RemoveAt(0);
+            if (known == ResultKind.Video && videoId != null) kind = known;
             if (videoId != null) kind = kind == ResultKind.Video ? ResultKind.Video : kind == null || kind == ResultKind.Song ? ResultKind.Song : kind;
             if (kind == null && browseId != null) kind = KindOfBrowse(browseId);
             if (kind == null) return null;
@@ -200,7 +331,7 @@ namespace MMusic.Screens
             string id = playable ? videoId : browseId;
             if (id == null) return null;
             var rest = sub.Skip(1).ToList();
-            var item = new SearchItem { Kind = kind.Value, Id = id, Title = title.Trim(), ThumbUrl = Thumb(card) };
+            var item = new SearchItem { Kind = kind.Value, Id = id, Title = title.Trim(), ThumbUrl = Thumb(MiniJson.Path(card, "thumbnail")) };
             foreach (string p in rest.ToList())
                 if (Clock.IsMatch(p)) { item.DurationS = ParseClock(p); rest.Remove(p); }
             if (playable) item.Artist = rest.FirstOrDefault();
@@ -245,7 +376,8 @@ namespace MMusic.Screens
                 string strap = MiniJson.Runs(MiniJson.Path(r, "straplineTextOne"));
                 string sub = MiniJson.Runs(MiniJson.Path(r, "subtitle"));
                 page.Subtitle = page.Subtitle ?? (!string.IsNullOrWhiteSpace(strap) ? strap : sub)?.Replace(" • ", " · ").Trim();
-                page.ThumbUrl = page.ThumbUrl ?? Thumb(r);
+                if (page.Kind == PageKind.Artist) page.MixId = page.MixId ?? MiniJson.Str(r, "playButton", "buttonRenderer", "navigationEndpoint", "watchEndpoint", "playlistId");
+                page.ThumbUrl = page.ThumbUrl ?? Thumb(MiniJson.Path(r, "thumbnail"));   // not the artist's photo beside the name (straplineThumbnail)
             }
             if (string.IsNullOrWhiteSpace(page.Title)) page.Title = page.Kind.ToString();
         }
@@ -274,20 +406,14 @@ namespace MMusic.Screens
             return null;   // MPSP (podcasts) and the rest
         }
 
-        /// <summary>The smallest thumbnail that's still at least 60 px, else the largest.</summary>
-        private static string Thumb(object node)
+        /// <summary>
+        /// The picture a "thumbnail" node names. Pass that node, not the row or header around it: those hold other pictures
+        /// too, such as the artist's photo in an album's header, or the songs' covers in a top result card.
+        /// </summary>
+        private static string Thumb(object thumbnail)
         {
-            var thumbs = MiniJson.FindAll(node, "thumbnails").FirstOrDefault()?["thumbnails"] as List<object>;
-            if (thumbs == null || thumbs.Count == 0) return null;
-            object best = null;
-            double bestW = double.MaxValue;
-            foreach (object t in thumbs)
-            {
-                double w = MiniJson.Path(t, "width") is double x ? x : 0;
-                if (w >= 60 && w < bestW) { best = t; bestW = w; }
-            }
-            string url = MiniJson.Str(best ?? thumbs[thumbs.Count - 1], "url");
-            return url != null && url.StartsWith("//", StringComparison.Ordinal) ? "https:" + url : url;
+            var sizes = MiniJson.FindAll(thumbnail, "thumbnails").FirstOrDefault()?["thumbnails"];
+            return ArtUrl.Standard(MiniJson.Str(sizes, 0, "url"));
         }
 
         private static string FirstArtist(string subtitle) =>

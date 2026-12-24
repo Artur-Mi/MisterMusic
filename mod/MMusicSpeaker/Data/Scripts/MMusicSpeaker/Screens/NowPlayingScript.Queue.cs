@@ -231,10 +231,10 @@ namespace MMusicSpeaker
             Text(frame, sub, new Vector2(tx, row.Y + th * 0.54f), th * 0.33f, dim ? Fill(0.25f) : Dim(subAlpha), TextAlignment.LEFT, right - tx);
         }
 
-        private void DrawHeaderButton(MySpriteDrawFrame frame, RectangleF r, byte action, string label, int hover)
+        private void DrawHeaderButton(MySpriteDrawFrame frame, RectangleF r, byte action, string label, int hover, int arg = 0)
         {
             int index = m_buttons.Count;
-            m_buttons.Add(new Button { Rect = r, Action = action });
+            m_buttons.Add(new Button { Rect = r, Action = action, Arg = arg });
             bool down = index == m_pressed, hot = index == hover || index == m_flashButton && Screens.Tick < m_flashUntil;
             frame.Add(Sprite("SquareSimple", r.Center, r.Size, down ? m_foregroundColor : hot ? Fill(0.4f) : Fill(0.2f)));
             float th = r.Height * 0.58f;
@@ -267,15 +267,17 @@ namespace MMusicSpeaker
             }
             if (m_window == null) return;
             m_thumbs.Clear();
-            for (int i = first; i < first + count; i++) AddThumb(m_window.At(i));
+            for (int i = first; i < first + count; i++) AddThumb(m_window.At(i));   // null for a row not here
             if (nearby)
                 foreach (QueueRow row in m_window.Rows) AddThumb(row);   // after the ones in view
             Screens.WantThumbs(s.SessionId, m_modBlock.EntityId, m_thumbs);
         }
 
-        private void AddThumb(QueueRow row)
+        private void AddThumb(QueueRow row) { if (row != null) AddThumb(row.Thumb); }
+
+        private void AddThumb(uint id)
         {
-            if (row != null && row.Thumb != 0 && !m_thumbs.Contains(row.Thumb)) m_thumbs.Add(row.Thumb);
+            if (id != 0 && !m_thumbs.Contains(id)) m_thumbs.Add(id);
         }
 
         private bool CameraWithin(double metres)

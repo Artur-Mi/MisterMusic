@@ -37,7 +37,7 @@ message layouts are documented at the top of `Shared/Net/ModProtocol.cs`:
 | 15 | QueueRows: those rows and a few around them | server → mod |
 | 16 | ThumbsWanted: the thumbnails a screen lacks | mod → server |
 
-**One version, no fallback.** Plugin and mod must have the same protocol `Version` (9), said in Hello and HelloAck.
+**One version, no fallback.** Plugin and mod must have the same protocol `Version` (11), said in Hello and HelloAck.
 Any change to a message layout raises it in both. On a mismatch the server sends that player nothing but a chat line
 saying which side to update, and the mod's screens say the versions differ. Until 2026-12-21 the server negotiated a
 codec per player (IMA, 4-bit and 5-bit block ADPCM) to keep older mods working; that went before the first public
@@ -359,13 +359,25 @@ to every screen mod within `ScreenRange` of either speaker. The position comes f
 (`JukeboxSession.Playing` / `PlayedFrames`), not from the decoder, which runs up to 3 s ahead; the mod interpolates
 between messages with `Stopwatch`. A screen forgets a jukebox 6 s after its last state.
 
-**Covers:** mods can't decode images, so the server sends pixels. ffmpeg reads the video's `hqdefault.jpg`
-(480x360: a 16:9 frame with black bars) and crops the centre 270x270, which is exactly the square art on YouTube
-Music "Art Track" videos and the middle of other videos; Lanczos to `ArtSize`, then a 4x4 ordered dither down to
-RGB565. 128 px = 32 KB in 8 chunks of 4 KB, one chunk per listener every 2 ticks, so it doesn't crowd the audio.
-Id = FNV-1a of the track, so each player gets each cover once (the server remembers 64 per player). The mod uploads
+**Covers:** mods can't decode images, so the server sends pixels: ffmpeg cuts a square, scales it (Lanczos) to
+`ArtSize`, then a 4x4 ordered dither takes it down to RGB565. 128 px = 32 KB in 8 chunks of 4 KB, one chunk per listener every 2 ticks, so it doesn't crowd the audio.
+Id = FNV-1a of the picture's address, so each player gets each cover once (the server remembers 64 per player). The mod uploads
 it to a generated texture (`MyAPIGateway.GeneratedTextures`, new in 1.211) and keeps the last 24, and apart from them
 the last 256 thumbnails.
+
+**One picture per song.** A song picked from a search or a page keeps the picture of the row it was picked from
+(`Track.ArtUrl`): the same one is its thumbnail in the queue and the next-song row, and its cover. YouTube Music names one picture
+by many addresses, a size and crop for each kind of page, so `ArtUrl.Standard` turns them all into one, and thumbnail
+and cover are cut from it alike. There are two kinds:
+- album art and photos (`googleusercontent.com`), as a square cut by Google's image server;
+- a video's frame, for videos, playlists that show frames, and songs queued by chat, which come from yt-dlp without
+  album art: the centre 270x270 of `hqdefault.jpg` (480x360, a 16:9 frame with black bars). That is exactly the square art
+  on YouTube Music "Art Track" videos and the middle of other videos. The smaller `mqdefault.jpg` frames 4:3 videos
+  differently, so it isn't used.
+
+An album's songs have no pictures of their own in the answer and get the album's. Its header also holds the artist's
+photo (`straplineThumbnail`), and a top result card holds its songs' covers, so `MusicSearch.Thumb` is given the
+`thumbnail` node itself.
 
 **Touch:** through Acrux UI Toolkit's pointer API ("LcdEyeTracking" v1), the same one Arthur's LCD Mod uses, so mods
 don't fight over clicks. Handshake: `SendModMessage(5495311034963263489, replyChannel)`; Acrux answers in the same
@@ -400,7 +412,7 @@ right after it: a player on a server sees no row move while the new ones are on 
 (QueueLook) when the version changes or it scrolls near the end of what it has; the server answers with them and 6 more on
 each side. It asks only within 100 m of the camera, and gets at most 20 answers a second per player. Thumbnails are asked
 for apart (ThumbsWanted), the rows in view first. The server keeps only a screen's newest list, so scrolling fast past
-songs doesn't fetch theirs. They come from `i.ytimg.com` through `CoverArt.GetThumb`, at most 4 at a time, never yt-dlp.
+songs doesn't fetch theirs. They are made by `CoverArt.GetThumb`, at most 4 at a time, never through yt-dlp.
 
 **Presses mean the song that was drawn.** Every entry has an id that is never used again, and Play now and Remove carry
 that id, not a place in the list. An entry that has left the queue is answered with a notice and nothing else happens. If
@@ -570,14 +582,29 @@ the other two to looked-up ones): 0.05, 0.06 and 0.66 s of silence.
 The server asks YouTube Music's own web client API (InnerTube, `WEB_REMIX`): `search` for a query, `browse` for an
 album (`MPREb…`), artist (`UC…`) or playlist (`VL…`). `Shared/Screens/MusicSearch.cs` walks the response in order:
 the top card (and the songs inside it), then the shelves. Episodes, podcasts, profiles and audiobooks are dropped.
-At most 60 items. Search rows lack durations except in the top card; album and playlist rows have them. A row with
+At most 100 items. A general search's rows lack durations except in the top card; the rest have them. A row with
 a duration becomes a track directly (`MaxTrackSeconds` still applies); the rest go through yt-dlp, at most 4 at a
 time. Thumbnails are 32 px squares (`CoverArt.GetThumb`, at most 4 ffmpeg runs at once) sent as ordinary Art messages,
-and the mod keeps them apart from the covers. One search in flight per player, at most one each 700 ms.
+and the mod keeps them apart from the covers. The screen asks for the ones it lacks, those in view first
+(ThumbsWanted, as for the queue), so a page opened again after the mod dropped its pictures gets them back.
 
-Protocol, all through the mod channel: Search 8 (client: session, screen, request id, search/browse, text), Page 9
+**One kind at a time.** A general search holds only a few of each kind (3 albums for "radiohead"). The chip of a kind asks
+for YouTube Music's full search for it (a `params` filter, two answers of 20), the first time it's tapped; until that is
+here, about 1.5 s, the few show with "Loading more..." under them. The mod keeps it with the search, so going back or switching chips asks nothing.
+
+**Artist pages** show 5 or 10 of each section. Where YouTube has more, the section starts with a row of kind More, which
+the mod draws as "See all" beside the heading: all albums, singles, top songs or videos (`MusicSearch.More`), at most 100,
+which is where YouTube Music stops too. The Albums button on top is that same row, or scrolls to the albums when the page has
+them all. An artist page has one Play and no Queue all: Play gets the list behind the web app's own Play button
+(`RDAO...`, `MusicSearch.Mix`), 50 of the artist's best known songs in a new order each time. The app's "radio" (`RDEM...`)
+isn't used: 14 of 50 songs were by the artist for Radiohead, 2 for Tatsuro Yamashita. An artist without such a list gets the
+songs and videos on the page.
+
+At most two requests in flight per player, and one each 700 ms, with the searches of one kind counted apart from the rest.
+
+Protocol, all through the mod channel: Search 8 (client: session, screen, request id, search/browse, kind, text), Page 9
 (server: the request id and a chunked document: header, then per item kind, id, title, subtitle, section, length,
-thumb id), Enqueue 10 (add, play now, add the page, play the page; both plays replace the queue), InputBlock 11, Notice 12 (a line the screen shows
+thumb id), Enqueue 10 (add, play now, add the page, play the page; both plays replace the queue; with the row's thumb id, since the same song can be on two pages with different pictures), InputBlock 11, Notice 12 (a line the screen shows
 for 3 s). Session 0 means "the screen's jukebox": the server picks it like the screen does, and maps a stereo pair to
 its session.
 

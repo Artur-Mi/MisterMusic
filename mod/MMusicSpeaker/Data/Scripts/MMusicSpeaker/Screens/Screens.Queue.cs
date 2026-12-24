@@ -65,16 +65,17 @@ namespace MMusicSpeaker
         public static void WantThumbs(long sessionId, long screenId, List<uint> ids)
         {
             if (SendToServer == null) return;
-            bool news = false;
             for (int i = ids.Count - 1; i >= 0; i--)
+                if (ids[i] == 0 || CoverTexture(ids[i]) != null) ids.RemoveAt(i);
+            int count = Math.Min(ids.Count, 60);
+            bool news = false;
+            for (int i = 0; i < count; i++)
             {
-                if (ids[i] == 0 || CoverTexture(ids[i]) != null) { ids.RemoveAt(i); continue; }
                 int asked;
                 if (!s_thumbsAsked.TryGetValue(ids[i], out asked) || Tick - asked >= AskAgainTicks) news = true;
             }
             if (!news) return;
             if (s_thumbsAsked.Count > 1000) s_thumbsAsked.Clear();
-            int count = Math.Min(ids.Count, 60);
             var b = new List<byte>(19 + 4 * count) { ThumbsWantedMsg, 1 };
             PutInt64(b, sessionId);
             PutInt64(b, screenId);
