@@ -90,7 +90,8 @@ as the local mod copy.
 
 | Doc | Holds |
 |---|---|
-| [README.md](../README.md) | what MMusic is, setup for hosts and servers, commands, config |
+| [README.md](../README.md) | what MMusic is, setup for hosts and servers, commands |
+| [GUIDE.md](GUIDE.md) | for players and hosts: screens, lyrics, queue, stereo pairs, every setting |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how it works now, with the measurements behind the choices |
 | [SPATIAL-SOUND.md](SPATIAL-SOUND.md) | the mod's walls, doors, corners and sound map |
 | [SPEAKER-API.md](SPEAKER-API.md) | the API for other mods' sounds: use, limits, how it works |
