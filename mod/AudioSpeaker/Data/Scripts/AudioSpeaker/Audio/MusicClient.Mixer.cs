@@ -13,17 +13,19 @@ using VRageMath;
 
 namespace AudioSpeaker
 {
-    // MusicClient: feeding the voices: smoothing, low-pass, the per-chunk mix and the shared limiter.
+    // MusicClient: each stream's gains, its low-pass, the mix of all streams per chunk and the shared limiter.
     public partial class MusicClient
     {
-        // Shared limiter. The game mixes every voice of every stream, and that sum is what clips: one stream is
-        // clamped in Mix, but two jukeboxes (or both sides of a pair) near full scale add up past it. So each
+        // Shared limiter. All streams add up at the ears, and that sum is what clips: one stream stays under full scale,
+        // but two jukeboxes (or both sides of a pair) near it add up past it. So each
         // stream keeps the peak of what it plays at each ear (the ear model, in OpenAL mode), and when their sum at
         // either ear would pass LimiterCeiling every stream is turned down by the same factor (the balance between
         // jukeboxes stays). Peaks are summed as if they lined up, which a stereo pair's do; for unrelated songs that's
         // the safe side.
         // 0.97: the server's limiter keeps a song's peaks at 0.95, and the ear model below predicts the output, so one
         // jukebox at full volume leaves it alone; it acts when several add up.
+        // One speaker's own samples have to fit in 16 bits too. For most speakers the ears' limit sees to that, but one
+        // straight above or below reaches each ear at half, so several streams from there could pass it: MixChunk.
         private const float LimiterCeiling = 0.97f;
         private const float LimiterRelease = 0.9868f;   // per 20 ms chunk: a peak fades over about 1.5 s
         private const int LimiterAttackSamples = 72;    // turning down: a 3 ms fade at the chunk's start, not a step (it clicked)
@@ -44,10 +46,9 @@ namespace AudioSpeaker
         /// The low-passed copy of the samples (about 200 Hz: bass only). The filter runs on every chunk, even
         /// when nothing uses it, so a path can fade its muffle in without a jump.
         /// </summary>
-        private static short[] Lowpass(Stream s, short[] chunk, int count)
+        private static void Lowpass(Stream s, short[] chunk, short[] bass, int count)
         {
             float[] st = s.Lowpass;
-            var bass = new short[count];
             for (int i = 0; i < count; i++)
             {
                 float x = chunk[i];
@@ -58,14 +59,11 @@ namespace AudioSpeaker
                 }
                 bass[i] = (short)x;   // a one-pole cascade never overshoots: stays inside 16 bits
             }
-            return bass;
         }
 
-        private void Play(Stream s)
+        /// <summary>What the listener hears of the stream now: its gain at every speaker and ear, for the next chunks.</summary>
+        private void SetGains(Stream s, IMyCamera cam)
         {
-            IMyCamera cam = MyAPIGateway.Session.Camera;
-            if (cam == null)
-                return;
             MatrixD view = cam.WorldMatrix;
             Vector3D camPos = cam.Position;
 
@@ -177,7 +175,7 @@ namespace AudioSpeaker
             a *= k;
             b *= k;
 
-            int n = s.Speakers.Length;
+            int n = s.Dry.Length;
             if (m_openAl)
             {
                 // Each path plus its mirror image (head shadow, above): the full band into the pan, the bass apart.
@@ -262,7 +260,7 @@ namespace AudioSpeaker
                   .Append(" target=").Append(directTarget.ToString("0.00")).Append("/").Append(bentTarget.ToString("0.00"))
                   .Append(" route=").Append(((int)bentDistance).ToString()).Append("m peak=").Append(s.Peak.ToString("0.00"))
                   .Append(" lim=").Append(s.LastLimit.ToString("0.00"))
-                  .Append(" moves=").Append(m_timelineMoves).Append(" restarts=").Append(s.Restarts).Append(" retries=").Append(m_startRetries).Append(" g=");
+                  .Append(" moves=").Append(m_timelineMoves).Append(" restarts=").Append(m_restarts).Append(" retries=").Append(m_startRetries).Append(" g=");
                 for (int i = 0; i < n; i++)
                     sb.Append((s.Dry[i] + s.Wet[i]).ToString("0.0")).Append(' ');
                 MyAPIGateway.Utilities.ShowNotification(sb.ToString(), 500);
@@ -273,111 +271,114 @@ namespace AudioSpeaker
             // into the samples here, ramped like the pan gains: a buffered voice takes its volume only once, when it is
             // created (MyXAudio2.GetSound). The live value (MyAudio, which "mute when not in focus" also sets) is
             // prohibited to mods, so this is the saved setting: it follows the slider once the options are applied.
-            float level = s.Gain * s.Volume * MathHelper.Clamp(MyAPIGateway.Session.Config.GameVolume, 0f, 1f);
+            s.Level = s.Gain * s.Volume * MathHelper.Clamp(MyAPIGateway.Session.Config.GameVolume, 0f, 1f);
 
-            // The speakers move with the camera, so give them its velocity: no Doppler shift gets frozen in.
-            Vector3 velocity = (Vector3)((camPos - cam.PreviousPosition) * 60.0);
+        }
+
+        private short[] m_chunk = new short[0], m_bass = new short[0];
+
+        /// <summary>The next 20 ms of all streams of these voices' rate, added up per speaker and handed to the voices.</summary>
+        private void MixChunk(Voices v)
+        {
+            int count = ChunkSamples * v.Scale, n = v.Speakers.Length;
+            if (m_chunk.Length < count)
+            {
+                m_chunk = new short[count];
+                m_bass = new short[count];
+            }
+            System.Array.Clear(v.Used, 0, n);
+            foreach (Dictionary<long, Stream> d in m_streams)
+                foreach (Stream s in d.Values)
+                    if (s.Rate == v.Rate)
+                        AddStream(s, v, count);
+
+            // The limiter: the ears, all streams together, and then each speaker's own samples.
+            float peak = 0;
             for (int i = 0; i < n; i++)
+                if (v.Used[i]) peak = System.Math.Max(peak, PeakOf(v.Sum[i], count));
+            v.Peak = System.Math.Max(peak, v.Peak * LimiterRelease);
+            float limit = Limit();
+            if (v.Peak * limit > 1f) limit = 1f / v.Peak;
+            // Turning down: a 3 ms fade at the start of the chunk, so it's there before most of the peak. Turning up:
+            // spread over the whole chunk.
+            int fade = limit < v.Limit ? System.Math.Min(LimiterAttackSamples * v.Scale, count) : count;
+            for (int i = 0; i < n; i++)
+                v.Speakers[i].PlaySound(v.Used[i] ? Pcm(v.Sum[i], count, v.Limit, limit, fade) : v.Scale == 1 ? SilentChunk : SilentChunk48,
+                                        1f, VoiceMaxDistance);
+            v.Limit = limit;
+            v.Submitted += count;
+        }
+
+        /// <summary>
+        /// Adds the stream's part of the chunk to every speaker, with its gains going from where its last chunk ended to this
+        /// update's (further chunks of the same update hold them).
+        /// </summary>
+        private void AddStream(Stream s, Voices v, int count)
+        {
+            s.LastLimit = v.Limit;
+            if (!NextSamples(s, v, m_chunk, count))
             {
-                s.Speakers[i].SetPosition(camPos + m_dirs[i] * SpeakerDistance);   // used whenever a voice (re)starts
-                s.Speakers[i].SetVelocity(velocity);
-            }
-
-            // The voices are started (and restarted) by StartVoices, before any stream plays.
-            if (!s.Started)
-                return;
-            if (s.JustStarted)
-            {
-                s.JustStarted = false;
-                s.Splice = new short[SpliceSamples * s.Scale];   // from silence: a 5 ms fade-in (after a run-dry it started with a click)
-                System.Array.Copy(s.EarL, s.LastEarL, Turns);
-                System.Array.Copy(s.EarR, s.LastEarR, Turns);
-                s.HasLastEar = true;
-                for (int i = 0; i < n; i++)
-                {
-                    s.LastDry[i] = s.Dry[i];
-                    s.LastWet[i] = s.Wet[i];
-                }
-            }
-
-            long played = TicksToSamples(Stopwatch.GetTimestamp() - s.StartTimestamp, s.Rate);
-            int lead = LeadSamples * s.Scale;
-            bool first = true;
-            while (s.SubmittedSamples - played < lead && s.QueuedSamples > 0)
-            {
-                if (!AlignToTimeline(s, n))
-                    continue;
-                if (s.Silent)
-                {
-                    if (s.Splice == null) s.Splice = new short[SpliceSamples * s.Scale];   // out of silence: a 5 ms fade-in
-                    s.Silent = false;
-                }
-                int count = System.Math.Min(ChunkSamples * s.Scale, s.QueuedSamples);
-                short[] chunk = TakeSamples(s, count);
-                if (s.Splice != null)
-                {
-                    int m = System.Math.Min(count, s.Splice.Length);
-                    for (int i = 0; i < m; i++)
-                    {
-                        float w = (i + 0.5f) / m;
-                        chunk[i] = (short)(s.Splice[i] * (1 - w) + chunk[i] * w);
-                    }
-                    s.Splice = null;
-                }
-                short[] bass = Lowpass(s, chunk, count);
-
-                // This chunk's loudest output at an ear, before the limiter (the low-passed copy never peaks above the
-                // clear one), over the ramp from the last chunk's gains.
-                float chunkPeak = PeakOf(chunk, count) * level, peak = 0;
-                bool ramp = first && s.HasLastEar;
-                for (int t = 0; t < Turns; t++)
-                {
-                    float earL = ramp ? System.Math.Max(s.LastEarL[t], s.EarL[t]) : s.EarL[t];
-                    float earR = ramp ? System.Math.Max(s.LastEarR[t], s.EarR[t]) : s.EarR[t];
-                    s.PeakL[t] = System.Math.Max(chunkPeak * earL, s.PeakL[t] * LimiterRelease);
-                    s.PeakR[t] = System.Math.Max(chunkPeak * earR, s.PeakR[t] * LimiterRelease);
-                    peak = System.Math.Max(peak, System.Math.Max(s.PeakL[t], s.PeakR[t]));
-                }
-                s.Peak = peak;
-                float limit = Limit();
-                // Turning down: a 3 ms fade at the start of the chunk, so it's there before most of the peak. Turning up:
-                // spread over the whole chunk.
-                float lim0 = s.LastLimit;
-                int limFade = limit < lim0 ? System.Math.Min(LimiterAttackSamples * s.Scale, count) : count;
-                s.LastLimit = limit;
-                float vol0 = first && s.LastLevel >= 0 ? s.LastLevel : level, vol1 = level;
-                s.LastLevel = level;
-
-                for (int i = 0; i < n; i++)
-                {
-                    // Ramp from where the last chunk ended to this tick's gains; later chunks in the same tick hold them.
-                    float dry0 = first ? s.LastDry[i] : s.Dry[i], wet0 = first ? s.LastWet[i] : s.Wet[i];
-                    s.Speakers[i].PlaySound(Mix(chunk, bass, count, dry0 * vol0, s.Dry[i] * vol1, wet0 * vol0, s.Wet[i] * vol1,
-                        lim0, limit, limFade), 1f, VoiceMaxDistance);
-                    s.LastDry[i] = s.Dry[i];
-                    s.LastWet[i] = s.Wet[i];
-                }
-                s.SubmittedSamples += count;
-                s.MusicEnd = s.SubmittedSamples;
-                System.Array.Copy(s.EarL, s.LastEarL, Turns);
-                System.Array.Copy(s.EarR, s.LastEarR, Turns);
-                s.HasLastEar = true;
-                first = false;
-            }
-
-            // A gap in the data (network, server hitch): silence instead of letting the voices run dry, so they stay
-            // the same voices (see Stop). The stream is stopped, and its voices freed, after IdleTicks without data.
-            // As far ahead as music: data comes in earlier than that (CushionSeconds), so none of it is lost to silence.
-            while (s.SubmittedSamples - played < lead && s.QueuedSamples == 0)
-            {
-                for (int i = 0; i < n; i++)
-                    s.Speakers[i].PlaySound(s.Scale == 1 ? SilentChunk : SilentChunk48, 1f, VoiceMaxDistance);
-                s.SubmittedSamples += ChunkSamples * s.Scale;
-                s.Silent = true;
                 // Silent streams take no room in the shared limiter (after a codec change the old one still counted).
                 System.Array.Clear(s.PeakL, 0, Turns);
                 System.Array.Clear(s.PeakR, 0, Turns);
+                s.HasLast = false;
+                return;
             }
+            Lowpass(s, m_chunk, m_bass, count);
+            int n = s.Dry.Length;
+            if (!s.HasLast)
+            {
+                System.Array.Copy(s.Dry, s.LastDry, n);
+                System.Array.Copy(s.Wet, s.LastWet, n);
+                System.Array.Copy(s.EarL, s.LastEarL, Turns);
+                System.Array.Copy(s.EarR, s.LastEarR, Turns);
+                s.LastLevel = s.Level;
+                s.HasLast = true;
+            }
+
+            // This chunk's loudest output at an ear, before the limiter (the low-passed copy never peaks above the
+            // clear one), over the ramp from the last chunk's gains.
+            float chunkPeak = PeakOf(m_chunk, count) * s.Level;
+            s.Peak = 0;
+            for (int t = 0; t < Turns; t++)
+            {
+                s.PeakL[t] = System.Math.Max(chunkPeak * System.Math.Max(s.LastEarL[t], s.EarL[t]), s.PeakL[t] * LimiterRelease);
+                s.PeakR[t] = System.Math.Max(chunkPeak * System.Math.Max(s.LastEarR[t], s.EarR[t]), s.PeakR[t] * LimiterRelease);
+                s.Peak = System.Math.Max(s.Peak, System.Math.Max(s.PeakL[t], s.PeakR[t]));
+            }
+
+            short[] dry = m_chunk, wet = m_bass;
+            for (int i = 0; i < n; i++)
+            {
+                float d0 = s.LastDry[i] * s.LastLevel, d1 = s.Dry[i] * s.Level, w0 = s.LastWet[i] * s.LastLevel, w1 = s.Wet[i] * s.Level;
+                if (d0 == 0 && d1 == 0 && w0 == 0 && w1 == 0)
+                    continue;
+                float[] sum = v.Sum[i];
+                if (!v.Used[i])
+                {
+                    v.Used[i] = true;
+                    System.Array.Clear(sum, 0, count);
+                }
+                float dStep = (d1 - d0) / count, wStep = (w1 - w0) / count;
+                for (int j = 0; j < count; j++, d0 += dStep, w0 += wStep)
+                    sum[j] += dry[j] * d0 + wet[j] * w0;
+            }
+            System.Array.Copy(s.Dry, s.LastDry, n);
+            System.Array.Copy(s.Wet, s.LastWet, n);
+            System.Array.Copy(s.EarL, s.LastEarL, Turns);
+            System.Array.Copy(s.EarR, s.LastEarR, Turns);
+            s.LastLevel = s.Level;
+        }
+
+        private static float PeakOf(float[] samples, int n)
+        {
+            float peak = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float v = samples[i] < 0 ? -samples[i] : samples[i];
+                if (v > peak) peak = v;
+            }
+            return peak / 32768f;
         }
 
         /// <summary>Largest sample of the chunk, 1 = full scale.</summary>
@@ -419,13 +420,20 @@ namespace AudioSpeaker
         private static short[] TakeSamples(Stream s, int n)
         {
             var result = new short[n];
-            int done = 0;
-            while (done < n)
+            TakeSamples(s, result, 0, n);
+            return result;
+        }
+
+        private static void TakeSamples(Stream s, short[] to, int at, int n)
+        {
+            s.QueuedSamples -= n;
+            while (n > 0)
             {
                 short[] head = s.Pending.Peek();
-                int take = System.Math.Min(n - done, head.Length - s.HeadOffset);
-                System.Array.Copy(head, s.HeadOffset, result, done, take);
-                done += take;
+                int take = System.Math.Min(n, head.Length - s.HeadOffset);
+                System.Array.Copy(head, s.HeadOffset, to, at, take);
+                at += take;
+                n -= take;
                 s.HeadOffset += take;
                 if (s.HeadOffset == head.Length)
                 {
@@ -433,29 +441,25 @@ namespace AudioSpeaker
                     s.HeadOffset = 0;
                 }
             }
-            s.QueuedSamples -= n;
-            return result;
         }
 
         /// <summary>
-        /// 16-bit little-endian PCM (what PlaySound takes): the clear samples times a gain ramp from d0 to d1, plus
-        /// the low-passed ones times a ramp from w0 to w1, all times the limiter's gain, which goes from l0 to l1 over
-        /// the first lFade samples and then holds. Clamped, so a loud peak can't wrap around.
+        /// 16-bit little-endian PCM (what PlaySound takes): the mix times the limiter's gain, which goes from l0 to l1 over
+        /// the first fade samples and then holds. Clamped, so a loud peak can't wrap around.
         /// </summary>
-        private static byte[] Mix(short[] dry, short[] wet, int n, float d0, float d1, float w0, float w1, float l0, float l1, int lFade)
+        private static byte[] Pcm(float[] mix, int n, float l0, float l1, int fade)
         {
             var pcm = new byte[n * 2];
-            float dStep = (d1 - d0) / n, wStep = (w1 - w0) / n, lStep = lFade > 0 ? (l1 - l0) / lFade : 0f;
-            float dg = d0, wg = w0, lg = lFade > 0 ? l0 : l1;
-            for (int i = 0; i < n; i++, dg += dStep, wg += wStep)
+            float step = fade > 0 ? (l1 - l0) / fade : 0f, gain = fade > 0 ? l0 : l1;
+            for (int i = 0; i < n; i++)
             {
-                int v = (int)((dry[i] * dg + wet[i] * wg) * lg);
+                int v = (int)(mix[i] * gain);
                 if (v > short.MaxValue) v = short.MaxValue;
                 else if (v < short.MinValue) v = short.MinValue;
                 pcm[2 * i] = (byte)v;
                 pcm[2 * i + 1] = (byte)(v >> 8);
-                if (i + 1 < lFade) lg += lStep;
-                else lg = l1;
+                if (i + 1 < fade) gain += step;
+                else gain = l1;
             }
             return pcm;
         }

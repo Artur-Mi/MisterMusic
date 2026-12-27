@@ -22,9 +22,7 @@ namespace AudioSpeaker
         private const int ApiVersion = 1;
 
         private const int ApiSlot = 6;                 // in m_streams
-        // Each playing source takes a voice per virtual speaker (14 on native Linux), and OpenAL has some 250 in all, for the
-        // jukeboxes and the game too.
-        private const int MaxApiStreams = 8;
+        private const int MaxApiStreams = 32;          // they share the voices: what each costs is time to mix it
         private const int MaxApiSamples = 120 * SampleRate;   // queued per source
 
         // Where a source is.
@@ -193,19 +191,12 @@ namespace AudioSpeaker
         {
             if (!RoomForApi())
                 return null;
-            int n = m_openAl ? AlSpeakers : XaSpeakers;
-            var s = new Stream(SampleRate)
-            {
-                Api = a, Entity = entity, Speakers = new MyEntity3DSoundEmitter[n],
-                Dry = new float[n], Wet = new float[n], LastDry = new float[n], LastWet = new float[n],
-            };
-            for (int i = 0; i < n; i++)
-                s.Speakers[i] = new MyEntity3DSoundEmitter(null);   // no entity: the source may move to another
+            var s = new Stream(SampleRate, m_openAl ? AlSpeakers : XaSpeakers) { Api = a, Entity = entity };
             m_streams[ApiSlot][id] = s;
             return s;
         }
 
-        /// <summary>Whether one more may play; frees the voices of one that has gone silent if need be.</summary>
+        /// <summary>Whether one more may play; in place of one that has gone silent if need be.</summary>
         private bool RoomForApi()
         {
             Dictionary<long, Stream> streams = m_streams[ApiSlot];
@@ -230,11 +221,12 @@ namespace AudioSpeaker
             return m_streams[ApiSlot].TryGetValue(id, out s) ? SecondsLeft(s) : 0f;
         }
 
-        private static float SecondsLeft(Stream s)
+        private float SecondsLeft(Stream s)
         {
             long left = s.QueuedSamples;
-            if (s.Started)
-                left += Math.Max(0, s.MusicEnd - TicksToSamples(Stopwatch.GetTimestamp() - s.StartTimestamp, s.Rate));
+            Voices v = VoicesOf(s);
+            if (v != null && v.Started)
+                left += Math.Max(0, s.MusicEnd - TicksToSamples(Stopwatch.GetTimestamp() - v.StartTimestamp, v.Rate));
             return left / (float)s.Rate;
         }
 

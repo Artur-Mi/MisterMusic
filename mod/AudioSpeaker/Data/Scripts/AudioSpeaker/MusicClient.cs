@@ -142,6 +142,7 @@ namespace AudioSpeaker
         {
             for (int i = 0; i < m_streams.Length; i++)
                 StopSlot(i);
+            FreeVoices();
         }
 
         private void StopSlot(int i)
@@ -226,8 +227,6 @@ namespace AudioSpeaker
             if (m_openAl && any)
                 Heartbeat();
 
-            m_updateNow = Stopwatch.GetTimestamp();
-            StartVoices();
             if (m_opusDecode == null)   // the plugin took its offer back: without it these can't play right
                 for (int ch = 3; ch < ApiSlot; ch++)
                     StopSlot(ch);
@@ -235,39 +234,38 @@ namespace AudioSpeaker
             {
                 m_remove.Clear();
                 foreach (KeyValuePair<long, Stream> kv in m_streams[ch])
-                {
-                    Stream s = kv.Value;
-                    if (Gone(s))
+                    if (Gone(kv.Value))
                     {
-                        Stop(s);
+                        Stop(kv.Value);
                         m_remove.Add(kv.Key);
-                        continue;
                     }
-                    Play(s);
-                }
                 foreach (long id in m_remove)
                     m_streams[ch].Remove(id);
             }
+
+            IMyCamera cam = MyAPIGateway.Session.Camera;
+            if (cam == null || (!any && !AnyVoices))
+                return;
+            SetSpeakers(cam.WorldMatrix);
+            foreach (Dictionary<long, Stream> d in m_streams)
+                foreach (Stream s in d.Values)
+                    if (s.Api == null || s.QueuedSamples > 0 || s.Rings)   // another mod's silent speaker costs nothing
+                        SetGains(s, cam);
+            PlayVoices(cam);
         }
 
         /// <summary>Nothing more to play from here: its entity is gone, or no data came for IdleTicks.</summary>
         private bool Gone(Stream s)
         {
             // Another mod's sound may have no entity: a point in the world, or in the player's head.
-            bool lost = s.Entity == null ? s.Api == null : s.Entity.MarkedForClose;
+            // A jukebox out of the scene is silent, as the game keeps its own emitters.
+            bool lost = s.Entity == null ? s.Api == null : s.Entity.MarkedForClose || (s.Api == null && !s.Entity.InScene);
             return lost || m_tick - s.LastData > IdleTicks;
         }
 
-        // A buffered voice is a native voice of its own (no pool), and nothing frees it but Cleanup: StopSound without
-        // cleanupSound, or the game dropping a voice that ran dry (MyXAudio2.Update3DCuesState), only forgets it. On
-        // native Linux the engine sits on OpenAL, which has a fixed number of sources: leak enough (14 per stream start)
-        // and every new voice is created dead, queued buffers and all, while it reports "playing". The jukeboxes went
-        // silent until the world was reloaded.
         private static void Stop(Stream s)
         {
             if (s.Map != null) { s.Map.Dispose(); s.Map = null; }
-            foreach (MyEntity3DSoundEmitter e in s.Speakers)
-                e.StopSound(true, true, true);
         }
 
         private void OnMessage(ushort channel, byte[] p, ulong sender, bool fromServer)
@@ -315,16 +313,9 @@ namespace AudioSpeaker
             if (streams.TryGetValue(entityId, out s))
                 return s;
             MyEntity entity = MyAPIGateway.Entities.GetEntityById(entityId) as MyEntity;
-            if (entity == null)
+            if (entity == null || !entity.InScene)
                 return null;   // the jukebox hasn't streamed in to this client yet
-            int n = m_openAl ? AlSpeakers : XaSpeakers;
-            s = new Stream(rate)
-            {
-                Entity = entity, QueueEnd = position, Speakers = new MyEntity3DSoundEmitter[n], Channel = ch,
-                Dry = new float[n], Wet = new float[n], LastDry = new float[n], LastWet = new float[n],
-            };
-            for (int i = 0; i < n; i++)
-                s.Speakers[i] = new MyEntity3DSoundEmitter(entity);
+            s = new Stream(rate, m_openAl ? AlSpeakers : XaSpeakers) { Entity = entity, QueueEnd = position, Channel = ch };
             streams[entityId] = s;
             return s;
         }

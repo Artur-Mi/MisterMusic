@@ -120,118 +120,8 @@ namespace AudioSpeaker
             s.QueueEnd = position + frame.Length;
         }
 
-        private readonly System.Collections.Generic.List<Stream> m_starting = new System.Collections.Generic.List<Stream>();
-        private readonly System.Collections.Generic.List<MyEntity3DSoundEmitter> m_startVoices = new System.Collections.Generic.List<MyEntity3DSoundEmitter>();
-        private readonly System.Collections.Generic.List<bool> m_start48 = new System.Collections.Generic.List<bool>();   // per voice: at 48 kHz
-        private readonly System.Collections.Generic.List<long> m_startTimes = new System.Collections.Generic.List<long>();
-        private int m_startRetries;                     // starts done again (debug line)
-        private byte[] m_pad, m_pad48;
-
-        private void StopVoices(Stream s)
-        {
-            for (int i = 0; i < s.Speakers.Length; i++)
-                s.Speakers[i].StopSound(true, true, true);
-            s.Started = false;
-            s.Restarts++;
-        }
-
         /// <summary>
-        /// Before any stream plays: restarts the streams whose voices may have run dry, and starts those due,
-        /// all from this update's timestamp and all in one tight loop (StartTogether), each voice with a short silence (PadSamples).
-        /// The sound device starts a voice on its next mixing period, so voices of a stereo pair started with the music
-        /// mixing of one side in between could land a period (10.7 ms) apart.
-        /// </summary>
-        private void StartVoices()
-        {
-            IMyCamera cam = MyAPIGateway.Session.Camera;
-            if (cam == null)
-                return;
-            m_starting.Clear();
-            for (int ch = 0; ch < m_streams.Length; ch++)
-                foreach (var kv in m_streams[ch])
-                {
-                    Stream s = kv.Value;
-                    if (Gone(s))
-                        continue;
-                    // The game notices a dry voice only some 20 ms later (OpenAL), and a voice that ran dry resumes
-                    // with the next buffer, on the device's next mixing period: up to a period late, unnoticed. So
-                    // less than DryMarginSamples left (a stall about as long as the lead) counts as dry too.
-                    if (s.Started && (!s.Speakers[0].IsPlaying ||
-                        TicksToSamples(m_updateNow - s.StartTimestamp, s.Rate) + DryMarginSamples * s.Scale > s.SubmittedSamples))
-                        StopVoices(s);
-                    if (!s.Started && DueToStart(s))
-                        m_starting.Add(s);
-                }
-            if (m_starting.Count == 0)
-                return;
-            if (m_pad == null)
-            {
-                m_pad = new byte[PadSamples * 2];
-                m_pad48 = new byte[PadSamples * 4];
-            }
-            Vector3D camPos = cam.Position;
-            m_startVoices.Clear();
-            m_start48.Clear();
-            foreach (Stream s in m_starting)
-            {
-                s.Started = true;
-                s.JustStarted = true;
-                s.StartTimestamp = m_updateNow;
-                s.SubmittedSamples = 0;
-                s.MusicEnd = 0;
-                for (int i = 0; i < s.Speakers.Length; i++)
-                {
-                    s.Speakers[i].SetPosition(camPos + m_dirs[i] * SpeakerDistance);
-                    m_startVoices.Add(s.Speakers[i]);
-                    m_start48.Add(s.Rate == OpusRate);
-                }
-            }
-            for (int tries = 1; !StartTogether() && tries < StartTries; tries++)
-            {
-                foreach (MyEntity3DSoundEmitter v in m_startVoices)
-                    v.StopSound(true, true, true);
-                m_startRetries++;
-            }
-            foreach (Stream s in m_starting)
-            {
-                s.SubmittedSamples = PadSamples * s.Scale;
-                s.Silent = true;
-            }
-        }
-
-        /// <summary>
-        /// Starts m_startVoices one right after the other. False when a mixing period probably began in between, so that
-        /// the voices after it play a period (10.67 ms) behind the ones before: start them again.
-        ///
-        /// Nothing tells a mod when a voice really starts, but OpenAL makes a start wait while the device is mixing, so a
-        /// period that begins inside the loop shows as one slow call. Measured: a normal call takes 5 us, and in 20 of 20
-        /// starts recorded a period apart one took 28 us or more, against under 15 in 95 % of the others (the rest is the
-        /// system busy elsewhere, and starting again does no harm). The first call is always slow and doesn't count: a
-        /// period that begins before it is the same for all. XAudio2 doesn't wait, so there is nothing to see there.
-        /// </summary>
-        private bool StartTogether()
-        {
-            m_startTimes.Clear();
-            long last = Stopwatch.GetTimestamp();
-            for (int i = 0; i < m_startVoices.Count; i++)
-            {
-                bool fast = m_start48[i] && m_prepareVoice(m_startVoices[i], VoiceMaxDistance);
-                m_startVoices[i].PlaySound(fast ? m_pad48 : m_pad, 1f, VoiceMaxDistance);
-                long now = Stopwatch.GetTimestamp();
-                if (i > 0) m_startTimes.Add(now - last);
-                last = now;
-            }
-            if (!m_openAl || m_startTimes.Count == 0)
-                return true;
-            m_startTimes.Sort();
-            return m_startTimes[m_startTimes.Count - 1] <= SlowStart * m_startTimes[m_startTimes.Count / 2];
-        }
-
-        /// <summary>
-        /// A stream starts its voices only once its first sample is due within the lead, so that the streams of a
-        /// stereo pair start in the same update (one side's first packet may come an update later). Voices started
-        /// apart could land in different mixing periods of the device, and the mod can't see where a voice really is:
-        /// the pair then played up to a period apart for as long as the voices lasted.
+        /// Voices start only once a stream's first sample is due within the lead: started earlier, they'd play silence for nothing.
         /// </summary>
         private bool DueToStart(Stream s)
         {
@@ -244,39 +134,68 @@ namespace AudioSpeaker
         }
 
         /// <summary>
-        /// Before each chunk: drops what's due already, or submits silence until the queue's head is
-        /// due. False when it did either (the caller loops); true when the head is exactly the next sample to submit.
+        /// The stream's next samples, for the chunk its voices play next: each at its place on the timeline, silence where it has
+        /// none. Drops what was due already. False when all of it is silence.
         /// </summary>
-        private bool AlignToTimeline(Stream s, int n)
+        private bool NextSamples(Stream s, Voices v, short[] chunk, int count)
         {
-            if (s.Api != null)
-                return true;   // another mod's sound has no place on the music's timeline: one piece plays after the other
-            long want = TicksToSamples(s.StartTimestamp - m_timeline, s.Rate) + s.SubmittedSamples;
-            long head = s.QueueEnd - s.QueuedSamples;
-            if (head < want)
+            System.Array.Clear(chunk, 0, count);
+            int splice = SpliceSamples * s.Scale, at = 0;
+            // Another mod's sound has no place on the music's timeline: one piece plays after the other.
+            if (s.Api == null && s.QueuedSamples > 0)
             {
-                int drop = (int)System.Math.Min(want - head, s.QueuedSamples);
-                short[] dropped = TakeSamples(s, drop);
-                // Dropped in the middle of the music: crossfade from how the dropped part went on into what plays
-                // next (a bare cut clicks). After silence the next chunk fades in anyway.
-                int splice = SpliceSamples * s.Scale;
-                if (!s.Silent && s.Splice == null && dropped.Length >= splice)
+                long want = TicksToSamples(v.StartTimestamp - m_timeline, s.Rate) + v.Submitted;
+                long head = s.QueueEnd - s.QueuedSamples;
+                if (head < want)
                 {
-                    s.Splice = new short[splice];
-                    System.Array.Copy(dropped, 0, s.Splice, 0, splice);
+                    int drop = (int)System.Math.Min(want - head, s.QueuedSamples);
+                    short[] dropped = TakeSamples(s, drop);
+                    // Dropped in the middle of the music: crossfade from how the dropped part went on into what plays
+                    // next (a bare cut clicks). After silence it fades in anyway.
+                    if (!s.Silent && s.Splice == null && dropped.Length >= splice)
+                    {
+                        s.Splice = new short[splice];
+                        System.Array.Copy(dropped, 0, s.Splice, 0, splice);
+                    }
                 }
-                return false;
+                else
+                    at = (int)System.Math.Min(head - want, count);
             }
-            if (head > want)
+            int take = System.Math.Min(count - at, s.QueuedSamples);
+            if (take <= 0)
             {
-                int wait = (int)System.Math.Min(head - want, ChunkSamples * s.Scale);
-                var silence = new byte[wait * 2];
-                for (int i = 0; i < n; i++)
-                    s.Speakers[i].PlaySound(silence, 1f, VoiceMaxDistance);
-                s.SubmittedSamples += wait;
                 s.Silent = true;
-                return false;
+                // The low-pass rings on for one more chunk.
+                bool rings = s.Rings;
+                s.Rings = false;
+                if (!rings) System.Array.Clear(s.Lowpass, 0, LowpassStages);
+                return rings;
             }
+            TakeSamples(s, chunk, at, take);
+            if (s.Silent && s.Splice == null)
+                s.Splice = new short[splice];   // out of silence: a 5 ms fade-in
+            s.Silent = false;
+            if (s.Splice != null)
+            {
+                int m = System.Math.Min(take, s.Splice.Length);
+                for (int i = 0; i < m; i++)
+                {
+                    float w = (i + 0.5f) / m;
+                    chunk[at + i] = (short)(s.Splice[i] * (1 - w) + chunk[at + i] * w);
+                }
+                s.Splice = null;
+            }
+            if (at + take < count)
+            {
+                // Ran out inside the chunk: a 5 ms fade-out, and in again with what comes.
+                int m = System.Math.Min(take, splice);
+                for (int i = 0; i < m; i++)
+                    chunk[at + take - 1 - i] = (short)(chunk[at + take - 1 - i] * (i + 0.5f) / m);
+                s.Silent = true;
+            }
+            s.MusicEnd = v.Submitted + at + take;
+            s.Rings = true;
+            s.Started = true;
             return true;
         }
     }

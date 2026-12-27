@@ -22,8 +22,8 @@ sound blends instead of switching.
 ## Speakers and fall-off
 
 Buffered sounds in Space Engineers get their 3D mix only once, when the voice starts. So the mod never moves a
-sound. It plays every stream through a set of fixed virtual speakers and sets each speaker's gain itself, every
-frame:
+sound. It has one set of fixed virtual speakers for all streams (a second one for Opus, as a voice has one sample
+rate), works out each stream's gain at every speaker itself, every frame, and adds the streams up per speaker:
 
 | Audio mode | Speakers | Fixed to | Chosen by |
 |---|---|---|---|
@@ -97,14 +97,15 @@ Only looked for when the direct line has a wall in it.
   within 0.12 dB of the true worst), and the makeup goes by the loudest. At rest a sound at your side is the
   loudest (−1 dB at 2.5 m, as a real head hears it), ahead −4.5, behind −6.7 (before: −1.5, −5.7, −8.1). No
   speaker's own samples may pass full scale; up to ×4 (`MaxEarMakeup`).
-- **Shared limiter.** The game adds up every voice of every stream, so several jukebox streams near full scale
-  (or both sides of a stereo pair) still clip. Each stream keeps a peak per ear and per head turn: its chunk
+- **Shared limiter.** All streams add up at the ears, so several jukebox streams near full scale
+  (or both sides of a stereo pair) would clip. Each stream keeps a peak per ear and per head turn: its chunk
   peak × that ear's gain in the model (+0.5 dB margin, `EarModelMargin`) × its volume, caught on the chunk where
   it happens, fading over ~1.5 s (`LimiterRelease`). When the streams' peaks at one ear, at one turn, add up past
   `LimiterCeiling` (0.97), every stream is turned down by the same factor: a 3 ms fade at the start of the chunk
   (`LimiterAttackSamples`; a step clicked), and back up spread over each chunk as the peaks fade. Per ear, so the
   two sides of a pair don't count as if both were in one ear; per turn, so they do count when a turn puts them
-  there. Peaks are summed as if they lined up: exact for a pair, on the safe side for unrelated songs. XAudio2
+  there. Peaks are summed as if they lined up: exact for a pair, on the safe side for unrelated songs. The limiter then also
+  keeps each speaker's own sum under full scale (`Voices.Peak`): it has to fit in 16 bits. XAudio2
   mode has no measured ear model: no makeup, and the limiter takes an equal-power pan (the loudest law). The
   debug line shows `peak=` and `lim=`.
 - **Volume is in the samples.** The jukebox slider (× personal `!jb vol`, × 0.707 for a stereo side, sent by the
@@ -118,7 +119,7 @@ Only looked for when the direct line has a wall in it.
   `StopSound` without its `cleanupSound` flag, or the game dropping a voice that ran dry
   (`MyXAudio2.Update3DCuesState`), only forgets it. On native Linux the engine sits on OpenAL, which has a fixed
   number of sources, so the leak killed every new voice after about 18 stream starts (silence until a world
-  reload). A stream's stop now frees its voices (`StopSound(true, true, true)`); a gap in the data is filled with
+  reload). The voices are shared and freed once nothing plays (`StopSound(true, true, true)`); a gap in the data is filled with
   silence so the voices never run dry and stay the same ones; if they stop anyway (a long hitch), they're freed
   before the restart, which fades in over 5 ms (it clicked). When data piles up past 900 ms (a hitch), the oldest
   is dropped and a 5 ms crossfade joins the two sides of the cut.

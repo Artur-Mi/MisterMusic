@@ -144,8 +144,9 @@ namespace ApiTest
             Is(!s.PlaceOn(5) && !s.Play(new byte[1]) && !s.Play(null) && !s.Play(Tone(111)), "no such entity, no sound, over two minutes: refused");
             s.Stop();
             Is(s.SecondsLeft == 0 && s.Play(Tone(1)), "stopped, and plays again");
-            for (int i = 0; i < 7; i++) api.Open().Play(Tone(1));
-            Is(!api.Open().Play(Tone(1)), "the ninth at once: refused");   // that a silent one makes room needs the game's voices
+            int more = 0;
+            for (int i = 0; i < 31; i++) if (api.Open().Play(Tone(1))) more++;
+            Is(more == 31 && !api.Open().Play(Tone(1)), "32 at once, one more: refused");   // that a silent one makes room needs the game's voices
             Is(Sent.Count == 0, "nothing was sent");
         }
 

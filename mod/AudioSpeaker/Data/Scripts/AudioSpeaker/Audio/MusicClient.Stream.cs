@@ -13,7 +13,7 @@ using VRageMath;
 
 namespace AudioSpeaker
 {
-    // MusicClient: one playing (jukebox, channel) stream: its queue, voices and state.
+    // MusicClient: one playing (jukebox, channel) stream: its queue, gains and state. Its voices are everyone's (Voices).
     public partial class MusicClient
     {
         private sealed class Stream
@@ -23,8 +23,12 @@ namespace AudioSpeaker
             public readonly float Gain;        // the samples' level: Opus comes with headroom
             public readonly float LowpassAlpha;
 
-            public Stream(int rate)
+            public Stream(int rate, int speakers)
             {
+                Dry = new float[speakers];
+                Wet = new float[speakers];
+                LastDry = new float[speakers];
+                LastWet = new float[speakers];
                 Rate = rate;
                 Scale = rate / SampleRate;
                 Gain = rate == OpusRate ? OpusGain : 1f;
@@ -32,9 +36,8 @@ namespace AudioSpeaker
                 LowpassAlpha = 1f - (float)System.Math.Pow(1 - MusicClient.LowpassAlpha, 1.0 / Scale);
             }
 
-            public MyEntity3DSoundEmitter[] Speakers;  // Windows: ring of 8 from front, clockwise. OpenAL: 6 axes + 8 corners
-            public float[] Dry, Wet;           // this tick's targets per speaker: clear samples, low-passed samples
-            public float[] LastDry, LastWet;   // where the last submitted chunk ended
+            public readonly float[] Dry, Wet;           // this tick's targets per speaker: clear samples, low-passed samples
+            public readonly float[] LastDry, LastWet;   // where the last submitted chunk ended
             public MyEntity Entity;            // null only for another mod's sound without one
             public ApiSource Api;              // the source another mod plays here (MusicClient.Api.cs); null for music
             public float OffsetMetres;
@@ -44,15 +47,12 @@ namespace AudioSpeaker
             public readonly Queue<short[]> Pending = new Queue<short[]>();
             public int HeadOffset;          // samples already used from Pending.Peek()
             public int QueuedSamples;       // samples in Pending, minus HeadOffset
-            public bool Started;
-            public long StartTimestamp;     // Stopwatch time the voices started
-            public long SubmittedSamples;   // per voice since then
-            public long MusicEnd;           // SubmittedSamples after the last sound, before any silence behind it
+            public bool Started;            // something of it has been played
+            public long MusicEnd;           // where its last sound ended, in samples submitted to its voices
+            public bool Rings;              // the last chunk had sound: the low-pass still has some of it
             public int LastData;
             // The queue is continuous on the shared timeline (MusicClient.Timeline.cs): the position after its last sample.
             public long QueueEnd;
-            public bool JustStarted;        // voices started this update: the gains start from here, no ramp
-            public int Restarts;            // voices restarted after running dry (debug line)
             public bool Silent;             // the last thing submitted was silence: the next music fades in
             // Two paths heard at once. Direct: the straight line from the jukebox, through any walls (or the hull in
             // vacuum). Bent: along the route through the ship, from the doorway or corner.
@@ -81,11 +81,11 @@ namespace AudioSpeaker
             public float LastLimit = 1f;    // limiter gain the last submitted chunk ended on
             public short[] Splice;          // after a drop: how the dropped audio went on, faded into the next chunk (zeros: a fade-in)
             // This tick's gain at each ear per unit of input, per head turn (the ear model), for the limiter; and where
-            // the last submitted chunk ended (HasLastEar false: none yet).
+            // the last submitted chunk ended (HasLast false: none).
             public readonly float[] EarL = new float[Turns], EarR = new float[Turns];
             public readonly float[] LastEarL = new float[Turns], LastEarR = new float[Turns];
-            public bool HasLastEar;
-            public float LastLevel = -1f;   // volume the last submitted chunk ended on (-1: none yet)
+            public bool HasLast;            // there are last gains to ramp from: not out of silence
+            public float Level, LastLevel;  // volume now, and where the last submitted chunk ended
         }
     }
 }

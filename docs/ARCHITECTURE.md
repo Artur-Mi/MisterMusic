@@ -154,14 +154,15 @@ until the queue's head is due, so both sides of a stereo pair always submit the 
 
 The sound device needs two more rules, because the mod can't read where a voice really is:
 - A voice starts on the device's next mixing period (10.67 ms, 512 frames at 48 kHz, OpenAL under LinuxCompat).
-  So a stream starts only when its first sample is due (`DueToStart`), and every stream that starts in an
-  update starts in one tight loop before any mixing (`StartVoices`): same timestamp, one voice right
-  after the other, each with 40 ms of silence. Started apart (one side's first packet an update later, or
+  So all streams of a sample rate are mixed into one set of voices (`MusicClient.Voices.cs`), which starts when the
+  first sample of any of them is due (`DueToStart`), in one tight loop before any mixing (`StartVoices`): same
+  timestamp, one voice right after the other, each with 40 ms of silence. A stream that joins later needs no start.
+  Up to protocol 12's first release every stream had voices of its own. Started apart (one side's first packet an update later, or
   one side's mixing in between), the two sides could land a period apart: with the timeline but without this rule,
   4 of 13 fresh starts were out of step.
 - A voice that runs dry resumes with its next buffer, on the next period, and the game notices it stopped only
   ~20 ms later (LinuxCompat polls). So with less than 16 ms of lead left at an update (`DryMarginSamples`: a stall
-  about as long as the 80 ms lead), the stream's voices are restarted as above. During a gap in the data the mixer
+  about as long as the 80 ms lead), the voices are restarted as above. During a gap in the data the mixer
   keeps the full lead of silence queued (it was one chunk, less than a frame at 20 fps).
 
 Before this (up to protocol 3), each stream filled gaps with silence and restarted on its own,
@@ -257,7 +258,7 @@ looks up the voice's cue and a buffered voice has none. A cue sound, like the va
 every frame. So one emitter at the jukebox kept the direction it had when the song began. Vanilla voice chat has
 the same flaw. (The same flaw probably explains the Pulsar host's "spatiality depends on who added the song".)
 
-**Fix: virtual speakers.** Each stream plays through four emitters placed 1 m in front of, right of, behind and left
+**Fix: virtual speakers.** The sound plays through four emitters placed 1 m in front of, right of, behind and left
 of the camera when their voices start. Their frozen mix then always means "in front of you", "to your right" and so
 on. Every frame the mod works out the jukebox's direction from the camera, shares the sound between the two nearest
 speakers (equal power, spread to all four within 1.5 m), and sets their volumes, which do apply live. Fall-off copies
@@ -284,8 +285,8 @@ the vanilla one (`ModStereoSpread = 0`).
 Panning also no longer steps the voice volumes 60 times a second (that clicked while turning). Gains are baked into
 the PCM, ramped across 20 ms chunks, and fed ~80 ms ahead of playback, timed with `Stopwatch`.
 
-Risk: the voices of a stream must start in step. If the audio thread runs between two of their starts, they drift apart by
-one audio quantum (~10 ms), which sounds like a slight echo between two speakers until the stream restarts.
+Risk: the voices must start in step. If the audio thread runs between two of their starts, they drift apart by
+one audio quantum (~10 ms), which sounds like a slight echo between two speakers until they restart.
 
 Known limits:
 - The whitelist was checked by reading it; the game's own checker only runs when a client loads the mod.

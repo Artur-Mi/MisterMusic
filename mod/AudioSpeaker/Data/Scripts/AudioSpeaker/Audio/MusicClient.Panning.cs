@@ -119,7 +119,6 @@ namespace AudioSpeaker
 
         /// <summary>
         /// Speaker gains for a sound at <paramref name="v"/> from the camera (they add up to about 1 in amplitude).
-        /// Also sets m_dirs, where each speaker sits around the camera.
         /// </summary>
         private void Pan(Vector3D v, float directional, MatrixD view, float[] gains)
         {
@@ -129,7 +128,6 @@ namespace AudioSpeaker
                 // World-fixed directions. Raw gains are dot^k on the facing side, then scaled to sum to 1.
                 // Every speaker plays the same samples, so neighbouring speakers add up in amplitude, not power:
                 // normalising to unit power let a stream reach ~1.6x full scale (the mixer clipped on loud songs).
-                for (int i = 0; i < AlSpeakers; i++) m_dirs[i] = AlDirs[i];
                 Vector3D d = distance > 1e-3 ? v / distance : Vector3D.Zero;
                 float spread = directional * (float)MathHelper.Clamp(distance / NearSpread, 0, 1);
                 double sum = 0;
@@ -149,11 +147,6 @@ namespace AudioSpeaker
             {
                 // Head-fixed ring: azimuth around the camera, shared between the two nearest speakers. Linear, not
                 // equal power: both play the same samples, so cos/sin added up to 1.41x between two speakers.
-                for (int i = 0; i < XaSpeakers; i++)
-                {
-                    double ang = i * System.Math.PI / 4;   // 0 front, clockwise
-                    m_dirs[i] = view.Forward * System.Math.Cos(ang) + view.Right * System.Math.Sin(ang);
-                }
                 double x = Vector3D.Dot(v, view.Right), z = Vector3D.Dot(v, view.Forward);
                 double horizontal = System.Math.Sqrt(x * x + z * z);
                 double azimuth = System.Math.Atan2(x, z);              // 0 front, +pi/2 right
@@ -167,6 +160,18 @@ namespace AudioSpeaker
                     gains[i] = evenXa;
                 gains[a] += spread * (float)(1 - f);
                 gains[b] += spread * (float)f;
+            }
+        }
+
+        /// <summary>Where each speaker sits around the camera, into m_dirs. Every update, before anything is panned.</summary>
+        private void SetSpeakers(MatrixD view)
+        {
+            for (int i = 0; m_openAl && i < AlSpeakers; i++)
+                m_dirs[i] = AlDirs[i];
+            for (int i = 0; !m_openAl && i < XaSpeakers; i++)
+            {
+                double ang = i * System.Math.PI / 4;   // 0 front, clockwise
+                m_dirs[i] = view.Forward * System.Math.Cos(ang) + view.Right * System.Math.Sin(ang);
             }
         }
 
