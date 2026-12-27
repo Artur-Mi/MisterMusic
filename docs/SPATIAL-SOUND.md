@@ -1,4 +1,4 @@
-# MMusicSpeaker: spatial sound
+# AudioSpeaker: spatial sound
 
 How the client mod decides where the music comes from, how loud it is and how muffled: through walls, around
 corners, through doors and in vacuum. State as of 2026-12-19, build `dcc4fa2` (Workshop item 3858541167).
@@ -7,7 +7,7 @@ How the music gets to the client at all (server plugin, ADPCM, virtual speakers,
 in [ARCHITECTURE.md](ARCHITECTURE.md), "Client mod". What changed build by build, and why, is in
 [history/spatial-sound.md](history/spatial-sound.md).
 
-The code is in `mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/`: `Spatial/` (vacuum, walls, route, sound map) and
+The code is in `mod/AudioSpeaker/Data/Scripts/AudioSpeaker/`: `Spatial/` (vacuum, walls, route, sound map) and
 `Audio/MusicClient.Panning.cs` (speakers and fall-off), all parts of the `MusicClient` class.
 
 ## The idea in one paragraph
@@ -250,7 +250,7 @@ see (one block forgiven within 3 m).
 ## Reading the debug line
 
 `/mm debug` in chat toggles it. Every 30 ticks the mod writes one line per playing stream to the client log
-(newest `~/.config/SpaceEngineers/SpaceEngineers_*.log`, lines with `[MMusicSpeaker]`):
+(newest `~/.config/SpaceEngineers/SpaceEngineers_*.log`, lines with `[AudioSpeaker]`):
 
 ```
 [Jukebox 3 ch0] AL 7m air walls=2.0 ray=3 hits jukebox [LargeArmorPanelHeavy:1.00 LargeArmorPanelHeavy:1.00]

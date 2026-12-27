@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace MMusic.Net
 {
     /// <summary>
-    /// Messages between the server plugin and the MMusicSpeaker client mod, over the ModAPI mod message channel
+    /// Messages between the server plugin and the AudioSpeaker client mod, over the ModAPI mod message channel
     /// (MyAPIGateway.Multiplayer). The mod has its own copy of these constants: keep them in step.
     /// All integers little-endian, written byte by byte (the mod can't use BitConverter).
     ///

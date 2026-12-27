@@ -36,7 +36,7 @@ namespace MMusic
 
         /// <summary>
         /// On a player's own game: true (default) takes jukebox music as Opus, 48 kHz, which this plugin decodes for the
-        /// MMusicSpeaker mod. False: the ADPCM (24 kHz) that players with only the mod get. "/mm codec" switches in game.
+        /// AudioSpeaker mod. False: the ADPCM (24 kHz) that players with only the mod get. "/mm codec" switches in game.
         /// </summary>
         public bool Opus = true;
 
@@ -58,14 +58,14 @@ namespace MMusic
         public string CommandPrefix = "!jb";
 
         /// <summary>
-        /// Players with the MMusicSpeaker client mod: 0 (default) plays a single jukebox as one mono source at its
+        /// Players with the AudioSpeaker client mod: 0 (default) plays a single jukebox as one mono source at its
         /// centre, like the vanilla jukebox. Above 0, as left and right sources this many metres to either side of it
         /// (twice the bandwidth). Linked pairs are always one channel per jukebox.
         /// </summary>
         public float ModStereoSpread = 0f;
 
         /// <summary>
-        /// Pulsar host with the MMusicSpeaker mod in the world: true (default) plays the host's music through its own mod,
+        /// Pulsar host with the AudioSpeaker mod in the world: true (default) plays the host's music through its own mod,
         /// exactly what a joining player hears (codec, panning, walls, limiter); only the network is skipped. False, or
         /// without the mod: the plugin's direct playback (LocalSink), one 3D emitter per jukebox.
         /// </summary>

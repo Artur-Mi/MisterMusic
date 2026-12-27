@@ -1,6 +1,6 @@
 # Testing
 
-How to see a change working. Most checks run on one PC: a Pulsar host with the MMusicSpeaker mod in the world hears
+How to see a change working. Most checks run on one PC: a Pulsar host with the AudioSpeaker mod in the world hears
 exactly what a joining player hears (see [ARCHITECTURE.md, "The Pulsar host"](ARCHITECTURE.md#the-pulsar-host)), so
 an offline world is a full bench. Only network loss and jitter, and dedicated-server specifics, need a real server.
 
@@ -10,7 +10,7 @@ an offline world is a full bench. Only network loss and jitter, and dedicated-se
 |---|---|---|
 | `Shared/`, `ClientPlugin/` | **restart the game** (`tools/audio-test/game.py restart`) | Pulsar compiles plugins once, at game launch. Reloading a world keeps the old plugin |
 | `Shared/`, `ServerPlugin/` | restart the dedicated server | Magnetar compiles at server start |
-| `mod/MMusicSpeaker/` | `tools/mod-sync.sh`, then reload the world (`game.py reload`) | the game loads the **local** mod copy (the publish repo), not this repo |
+| `mod/AudioSpeaker/` | `tools/mod-sync.sh`, then reload the world (`game.py reload`) | the game loads the **local** mod copy (the publish repo), not this repo |
 | `MMusic.cfg` | restart the game or server | read at attach |
 
 If a test shows old behaviour, check when the plugin was compiled: Pulsar's `info.log` (`~/Pulsar/Legacy/info.log`
@@ -20,7 +20,7 @@ restart the game for the plugin, `tools/mod-sync.sh` and reload for the mod. "No
 
 ## The bench
 
-Needs: a Pulsar client with the MMusic client plugin enabled, a world with the **local** MMusicSpeaker mod
+Needs: a Pulsar client with the MMusic client plugin enabled, a world with the **local** AudioSpeaker mod
 (`~/SpaceEngineers/Mods/MMusicSpeaker`, which `mod-sync.sh` fills) and Acrux UI Toolkit (for touch), `yt-dlp` and
 `ffmpeg` on the PATH. The tools below also need Linux with PipeWire (`pw-record`, `pactl`) and **SeMcp**.
 
@@ -37,7 +37,8 @@ instead of asking someone what the screen shows. Only `localhost` works as the h
 | `tools/audio-test/station.py build \| air \| spots \| go SPOT` | the test station: a sealed grid 2 km up with jukeboxes for distance, walls, a door, a corner, a stereo pair and vacuum; `go` puts the player at a listening spot |
 | `tools/audio-test/gen-samples.sh` | makes the reference WAVs that `!jb sample <name>` plays (`SamplesFolder` in `MMusic.cfg`) |
 | `dotnet run --project tools/lyrics-test -- <videoId>[:seconds] ...` | the plugin's lyrics lookup outside the game; prints source, line count and timings, not the words |
-| `dotnet run -c Release --project tools/codec-test [-- <song> ...]` | the ADPCM encoder against the mod's own decoder outside the game: every packet compared, odd signals, cut packets; with songs, how far the noise is under what the music masks. Run it after any change to either `LpcAdpcm.cs` |
+| `dotnet run -c Release --project tools/codec-test [-- <song> ...]` | the ADPCM encoder against the mod's own decoder outside the game: every packet compared, odd signals, cut packets; with songs, how far the noise is under what the music masks. Run it after any change to either `LpcAdpcm.cs` or the mod's `LpcAdpcmEncoder.cs`, a copy of the plugin's that must write the same packets |
+| `dotnet run --project tools/api-test` | the speaker API outside the game: what is offered, queued, sent and received, on a server, a host and a player's game. Not how it sounds |
 | `tools/mod-sync.sh` | copies the mod to its publish repo and compiles it like the game (`semod check`) |
 
 Details, scenarios and measured results: [tools/audio-test/README.md](../tools/audio-test/README.md).
@@ -53,8 +54,8 @@ Details, scenarios and measured results: [tools/audio-test/README.md](../tools/a
 - LinuxCompat also swaps the mod's `Stopwatch` (10 MHz here, its own origin) but not SeMcp's (1 GHz). A probe that
   compares the mod's timestamps with its own `Stopwatch` is wrong, and wrong by a few samples between streams too;
   call the mod's own helpers by reflection (`MusicClient.Ticks(1.0)` for the frequency, `TicksToSamples`).
-- Logs: client `~/.config/SpaceEngineers/SpaceEngineers_*.log` (newest; grep `[MMusicSpeaker]` and `[MMusic]`).
-  Dedicated server: the instance's log; `has the MMusicSpeaker mod: sending 3D streams` per player.
+- Logs: client `~/.config/SpaceEngineers/SpaceEngineers_*.log` (newest; grep `[AudioSpeaker]` and `[MMusic]`).
+  Dedicated server: the instance's log; `has the AudioSpeaker mod: sending 3D streams` per player.
 
 ## Touch screens from SeMcp
 
@@ -67,9 +68,9 @@ That leaves the screen dead for the real player. **Every such test ends by re-at
 
 1. `dotnet build MMusic.slnx` once; register this repo as a Magnetar/Quasar development folder with
    `MMusicServer.xml` and enable the plugin for the instance.
-2. Add the MMusicSpeaker mod (3858541167) to the instance's mods; Acrux comes with it as a required item.
+2. Add the AudioSpeaker mod (3858541167) to the instance's mods; Acrux comes with it as a required item.
 3. `yt-dlp` and `ffmpeg` must be reachable by the server process (set full paths in `MMusic.cfg` if `!jb search`
    fails). For covers its ffmpeg needs TLS.
 4. Start once: the log shows `[MMusic] Loaded`, `Attached to dedicated server session`, `Wrote default config`.
-5. Join with a plain client (no Pulsar): the log shows `<id> has the MMusicSpeaker mod`; `!jb search`, `!jb play 1`
+5. Join with a plain client (no Pulsar): the log shows `<id> has the AudioSpeaker mod`; `!jb search`, `!jb play 1`
    at a jukebox; walk around, turn, try a stereo pair, a screen, lyrics and search.

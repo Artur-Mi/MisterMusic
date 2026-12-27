@@ -106,7 +106,7 @@ namespace MMusic
                     case "unmute": Muted.Remove(steamId); Reply(steamId, "Jukebox music unmuted."); break;
                     case "test":
                         m_engine.TestTones[steamId] = new ToneSource(440, 5);
-                        Reply(steamId, "Sending a 5 s 440 Hz test tone. You need the MMusicSpeaker mod to hear it.");
+                        Reply(steamId, "Sending a 5 s 440 Hz test tone. You need the AudioSpeaker mod to hear it.");
                         break;
                     case "sample": Sample(steamId, arg); break;
                     case "link": Link(steamId); break;

@@ -4,14 +4,14 @@ What is built, what has been seen working in game, and what is published. **Keep
 row when something changes state, and move finished detail into the design docs rather than growing a log here.
 The old running log is [history/handoff-2026-12-21.md](history/handoff-2026-12-21.md).
 
-Last updated: 2026-12-23.
+Last updated: 2026-12-27.
 
 ## Releases
 
 | Part | Where it runs from | Latest |
 |---|---|---|
 | Server / client plugin | compiled from this repo's source by Magnetar / Pulsar (dev folder); no hub release yet | this repo |
-| MMusicSpeaker mod | Workshop 3858541167 | `ef94167` (publish repo), 2026-12-23, protocol 12: screens, lyrics, search, queue, Opus with the plugin, LPC ADPCM, the scripts split into files |
+| AudioSpeaker mod | Workshop 3858541167, there still under its old name, MMusicSpeaker | `ef94167` (publish repo), 2026-12-23, protocol 12: screens, lyrics, search, queue, Opus with the plugin, LPC ADPCM, the scripts split into files |
 
 The published mod speaks protocol 12, the same as this plugin, and works with no other: a server still on an older plugin
 has to update it (restart, so the loader compiles this source). The upload has not been run on a server or by a remote player yet.
@@ -20,8 +20,8 @@ has to update it (restart, so the loader compiles this source). The upload has n
 
 | Feature | Built | Seen in game | Open |
 |---|---|---|---|
-| Streaming to the mod (ADPCM) | yes | yes, on a DS and the Pulsar bench, with the block codec before protocol 12 | — |
-| LPC ADPCM: the noise 10 dB further under the music at the same bandwidth ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-mmusicspeaker), "LPC ADPCM") | yes | no: measured outside the game only (`tools/codec-test`) | a run in game, with `/mm codec adpcm` on the Pulsar bench; a listening test |
+| Streaming to the mod (ADPCM) | yes | yes, on a DS with the block codec before protocol 12, on the Pulsar bench with LPC ADPCM | LPC ADPCM on a DS and to a remote player |
+| LPC ADPCM: the noise 10 dB further under the music at the same bandwidth ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-audiospeaker), "LPC ADPCM") | yes | on the Pulsar bench: tones, two songs against the old codec, pause, seek, codec switches on a pair ([results](../tools/audio-test/README.md#results-so-far)) | a listening test |
 | Opus at 48 kHz for players whose own game runs the plugin; YouTube's packets passed through ([ARCHITECTURE.md](ARCHITECTURE.md#opus-for-players-with-the-plugin)) | yes | on the Pulsar bench (native Linux, OpenAL), the host through its own mod | Windows and Proton (`opus.dll`, 48 kHz XAudio2 voices); a remote player with the plugin on a real server, and both codecs over a network (possible now that the mod is published) |
 | Switching codec while the music plays (`/mm codec`) | yes | on the bench, 8 switches in a row | — |
 | Spatial sound: walls, doors, corners, vacuum ([SPATIAL-SOUND.md](SPATIAL-SOUND.md)) | yes | yes; closed-door fix confirmed | sloped panels in plain view (`dcc4fa2`): expect `walls=0.0`, no `(seal)` next to a slope |
@@ -37,8 +37,10 @@ has to update it (restart, so the loader compiles this source). The upload has n
 | The two tracks after the next one looked up ahead, so several skips in a row are quick | yes | on the Pulsar bench, 3 skips in a row 1.5 s apart, 40 s into a song: at most 0.66 s of silence | — |
 | Screen search (YouTube Music); a song has one picture in the search, on its album, in the queue and as the cover; full results per kind; artist pages with Play (their mix), all albums and "See all" | yes | yes, with the screen's own keyboard; every filter, the artist buttons and Back pressed through the script's own pointer handlers; pictures compared across all four, and fetched again after 350 others | typing on the real keyboard; the input block from a DS; wheel scrolling of results |
 | Stereo pairs | yes | yes (pause/resume cycles, levels within 2 dB) | links are kept in memory only, lost on restart |
-| Stereo pairs stay in step after seeks and stalls (frame numbers on packets, one timeline in the mod) | yes | on the Pulsar bench, OpenAL ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-mmusicspeaker)) | XAudio2 mode; a DS client over the network (jitter) |
+| Stereo pairs stay in step after seeks and stalls (frame numbers on packets, one timeline in the mod) | yes | on the Pulsar bench, OpenAL ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-audiospeaker)) | XAudio2 mode; a DS client over the network (jitter) |
 | XAudio2 mode (Windows, Proton) | yes | not since the 8-speaker change | a listen on a real Windows client |
+| Speaker API: other mods and plugins hand over plain sound ([SPEAKER-API.md](SPEAKER-API.md)), for the player's own game alone or, where the world runs, for everyone in range (sent as LPC ADPCM) | yes; what is queued, sent and received checked outside the game (`tools/api-test`) | no | everything in game: a clip on a character and a block, in the head, moving while it plays, stop, eight at once, together with music; a dedicated server with a joined player; the encoder's cost inside the mod; XAudio2 mode; then MisterBot as the first user; walls for characters |
+| The mod renamed from MMusicSpeaker to AudioSpeaker (folder, namespace, log lines) | yes | no | the Workshop title; players on native Linux type `/mm mode openal` once more, as the game keeps a mod's settings under its script folder's name |
 | `LocalSink` (host without the mod) | yes | yes | frozen-3D flaw; passes `VolumeVoiceChat` (up to 5) as volume; could reuse the mod's panning |
 
 ## To do before the next mod release

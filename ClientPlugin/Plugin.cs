@@ -14,7 +14,7 @@ namespace MMusic.Client
 {
     /// <summary>
     /// Entry point for Pulsar (game client). Two parts: the jukebox server (MusicHost), active only while this client is
-    /// the server (hosting a lobby, or an offline world), and Opus for this player's own MMusicSpeaker mod
+    /// the server (hosting a lobby, or an offline world), and Opus for this player's own AudioSpeaker mod
     /// (OpusService), on any server.
     /// </summary>
     // ReSharper disable once UnusedType.Global

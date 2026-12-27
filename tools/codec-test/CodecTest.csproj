@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Shared/Audio/LpcAdpcm.cs" Link="Shared/LpcAdpcm.cs" />
-    <Compile Include="../../mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/Audio/LpcAdpcm.cs" Link="Mod/LpcAdpcm.cs" />
+    <Compile Include="../../mod/AudioSpeaker/Data/Scripts/AudioSpeaker/Audio/LpcAdpcm.cs" Link="Mod/LpcAdpcm.cs" />
+    <Compile Include="../../mod/AudioSpeaker/Data/Scripts/AudioSpeaker/Audio/LpcAdpcmEncoder.cs" Link="Mod/LpcAdpcmEncoder.cs" />
   </ItemGroup>
 </Project>

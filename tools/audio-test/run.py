@@ -680,7 +680,7 @@ def main():
     game = Game()
     st = game.state()
     if not st["mod"]:
-        sys.exit("The MMusicSpeaker mod isn't loaded in this world.")
+        sys.exit("The AudioSpeaker mod isn't loaded in this world.")
     print_state(st)
     if args.scenario == "pair":
         try:

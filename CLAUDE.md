@@ -1,7 +1,7 @@
 # MMusic: notes for coding agents
 
 YouTube jukeboxes for Space Engineers 1. A server plugin (Magnetar) or host plugin (Pulsar) streams ADPCM audio and
-screen data to the MMusicSpeaker Workshop mod, which plays it in 3D and draws LCD screens. Read
+screen data to the AudioSpeaker Workshop mod, which plays it in 3D and draws LCD screens. Read
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the layout and rules, [docs/STATUS.md](docs/STATUS.md) for what is
 done and open, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing how something works.
 
@@ -13,10 +13,12 @@ config read at run time.
 
 - Plugin logic: `Shared/` (both plugins compile it). Entry points: `ClientPlugin/Plugin.cs`, `ServerPlugin/Plugin.cs`.
   Only in the client plugin: `ClientPlugin/Opus*.cs`, Opus decoding for the mod in the same game.
-- Mod: `mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/`, partial classes split by concern: `MusicClient.cs` (session,
+- Mod: `mod/AudioSpeaker/Data/Scripts/AudioSpeaker/`, partial classes split by concern: `MusicClient.cs` (session,
   messages, update loop), `Audio/` (streams, mixer, panning, decoders), `Spatial/` (vacuum, walls, corners, sound
   map), `Screens/` (LCD scripts, Acrux touch, lyrics, search). This repo is its source of truth; never edit the
   publish repo's copy.
+- API for other mods: `api/SpeakerApi.cs` (the file they copy) and the mod's `Audio/MusicClient.Api*.cs`; [docs/SPEAKER-API.md](docs/SPEAKER-API.md).
+  Others depend on it: add functions, don't change them.
 - Wire format: `Shared/Net/ModProtocol.cs` (doc comments per message) and the mod's matching reader.
 - `docs/history/` is a record of removed designs; don't treat it as current.
 

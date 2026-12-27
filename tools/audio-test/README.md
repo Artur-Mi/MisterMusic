@@ -1,13 +1,13 @@
 # Audio test
 
-Measures what the MMusicSpeaker mod actually plays. `run.py` drives the running game through
+Measures what the AudioSpeaker mod actually plays. `run.py` drives the running game through
 [SeMcp](http://localhost:9876) (C# run inside the client), records the game's own PipeWire stream (not the whole
 system output, so other apps don't get in) as 32-bit float and analyses it. Float matters: an overload past full
 scale shows up as values over 1.0 instead of being cut off.
 
 ## Before you start
 
-- The game is in a world with the MMusicSpeaker mod, music playing on a jukebox near you. Stand still during a
+- The game is in a world with the AudioSpeaker mod, music playing on a jukebox near you. Stand still during a
   run: moving or turning changes the level.
 - SeMcp's address and token are read from its own config (`~/.config/SpaceEngineers/Storage/SeMcp.cfg`), or from
   `SEMCP_URL` if set. These tools never write the token anywhere.
@@ -140,13 +140,40 @@ silences it again for each run, because the game turns its sounds back up when i
 
 A Pulsar host with the mod in the world hears exactly what joining players with the mod hear (`HostUsesMod`):
 the plugin hands its own mod the same packets in process. So an offline world, the client plugin and the **local**
-MMusicSpeaker mod (`~/SpaceEngineers/Mods/MMusicSpeaker`, not the Workshop one) are the whole bench:
+AudioSpeaker mod (`~/SpaceEngineers/Mods/MMusicSpeaker`, not the Workshop one) are the whole bench:
 
 - Mod change: `tools/mod-sync.sh` (copies the mod to the local copy and compiles it), `game.py reload`.
 - Plugin change: `game.py restart` (Pulsar compiles plugins at launch).
 - Settings (`ModStereoSpread`, `LeadMs`, ...): `~/.config/SpaceEngineers/Storage/MMusic.cfg`, then `restart`.
 
 ## Results so far
+
+2026-12-23, LPC ADPCM (protocol 12), closed loop, OpenAL mode, test station. Two of the game's own songs from
+`hall-2.5`, the recording against what went into the encoder, by the hearing model of `tools/codec-test`. For "before" the song
+went through the old 5-bit block codec first and was then played with the new one, which adds little of its own:
+
+| Song | Codec | Noise to mask | above 5 kHz | Frames with noise over the mask |
+|---|---|---|---|---|
+| Electronic, 24 s | before | −12.5 dB | −6.6 dB | 34.7% |
+| | LPC ADPCM | −22.9 dB | −19.4 dB | 0.6% |
+| Racing, first 10 s | before | −13.8 dB | −7.8 dB | 10.2% |
+| | LPC ADPCM | −22.8 dB | −18.8 dB | 0.0% |
+
+| Check | Result |
+|---|---|
+| The plugin's encoder against the mod's decoder, both as the game compiled them | 300 packets, all as the encoder expects; decode 0.05 ms, encode 0.9 ms |
+| `tone1k-long`, `tone100` | 76.9 / 72.7 dB THD+N; 45 s without a gap |
+| `pink`, `sweep` | flat ±0.1 dB to 4 kHz, −1.5 at 8k, −3.3 dB at 10k: unchanged |
+| `gate`, `fullscale` | digital silence after the tone; peak 0.57, no clipping, limiter idle |
+| `lr-id` between the pair | each side 4.1–4.6 dB louder on its own ear |
+| ADPCM → Opus → ADPCM on the pair, playing | 87 ms gap going to Opus, none going back, the song keeps its place |
+| Pause and resume, three seeks, on the pair | resume loses nothing; a seek lands on the second asked for after a 60 ms gap; both sides in step |
+| `spatial`: hall-10, wall-heavy, door, corner, space-out | −6.4, −30.8, −21.5, −15.5 dB, silent; no clipping, no clicks |
+
+**The bench can cause a dropout itself.** `run.py` asks for the state every 0.5 s, and each time the game compiles a C#
+script. In 40 s with that polling one frame took 86 ms, longer than the 80 ms of sound the mod keeps ready, and the voices ran dry
+(a gap of 40 ms or so, then the 5 ms fade-in); in 40 s without it the longest frame was 26 ms. Repeat a run with one gap
+before blaming the codec.
 
 2026-12-20, loud without loss and the head shadow (mod `7bdb8ba`). 1 kHz at 2.5 m from
 the hall jukebox, by head angle (0: facing it, 90: it's on your left), dB against the file:

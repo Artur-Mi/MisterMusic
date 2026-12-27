@@ -11,7 +11,7 @@ namespace MMusic.Streaming
 {
     /// <summary>
     /// Real-time streamer. Every 60 ms it pulls one frame from each jukebox and queues, for each listener in range,
-    /// an ADPCM packet per jukebox channel for the MMusicSpeaker client mod (one encode per channel, shared by all), the
+    /// an ADPCM packet per jukebox channel for the AudioSpeaker client mod (one encode per channel, shared by all), the
     /// track's Opus packets for those whose own MMusic plugin decodes them (one message per jukebox session),
     /// or for the hosting player raw PCM for LocalSink. Players without the mod get nothing: see NoModNearby.
     /// </summary>

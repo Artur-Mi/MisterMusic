@@ -15,7 +15,7 @@ using IMySoundBlock = SpaceEngineers.Game.ModAPI.Ingame.IMySoundBlock;
 namespace MMusic.Screens
 {
     /// <summary>
-    /// Now-playing screens (the MMusicSpeaker mod's LCD script): sends each jukebox's state and cover to the mods
+    /// Now-playing screens (the AudioSpeaker mod's LCD script): sends each jukebox's state and cover to the mods
     /// near it, and carries out the buttons pressed on those screens. Game thread only.
     /// See ModProtocol for the NowPlaying, Art, Lyrics and Control messages.
     /// </summary>

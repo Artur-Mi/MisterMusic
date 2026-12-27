@@ -13,5 +13,5 @@ probe.opus
 probe.wav
 
 # Mod metadata with the Workshop owner's Steam ID: kept only in the publish repo (tools/mod-sync.sh)
-mod/MMusicSpeaker/deploy.json
-mod/MMusicSpeaker/modinfo.sbmi
+mod/AudioSpeaker/deploy.json
+mod/AudioSpeaker/modinfo.sbmi

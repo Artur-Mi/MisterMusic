@@ -17,14 +17,16 @@ How the repo is laid out, how to build and load it, and the rules the code lives
 | `Shared/Audio/` | `AudioFormat` (frame layout, gains), the ADPCM encoder (`LpcAdpcm`), `MediaFrame` (one frame: PCM and Opus packets) |
 | `Shared/Net/` | `ModProtocol` (every mod message layout), `LocalSink` (host playback without the mod) |
 | `Shared/Screens/` | `ScreenSync` (now-playing state, buttons; + `.Search`, `.Queue`), `CoverArt`, `LyricsFinder`, `MusicSearch` |
-| `mod/MMusicSpeaker/.../MMusicSpeaker/` | the client mod, partial classes by concern. `MusicClient.cs`: session, messages, update loop |
-| `.../Audio/` | `MusicClient.Stream` (one stream's state), `.Mixer` (chunks, low-pass, limiter), `.Panning` (virtual speakers, ears, fall-off), `.Timeline` (one clock for all streams, voice starts), `.Opus` (the plugin's offer, `/mm codec`); `LpcAdpcm` (the ADPCM decoder, needs no game) |
+| `mod/AudioSpeaker/.../AudioSpeaker/` | the client mod, partial classes by concern. `MusicClient.cs`: session, messages, update loop |
+| `.../Audio/` | `MusicClient.Stream` (one stream's state), `.Mixer` (chunks, low-pass, limiter), `.Panning` (virtual speakers, ears, fall-off), `.Timeline` (one clock for all streams, voice starts), `.Opus` (the plugin's offer, `/mm codec`), `.Api` and `.ApiServer` (other mods' sounds, for this player and for everyone); `LpcAdpcmEncoder` (the plugin's encoder again, for the latter); `LpcAdpcm` (the ADPCM decoder, needs no game) |
 | `.../Spatial/` | `MusicClient.Vacuum`, `.Walls` (ray, doors, sealed faces), `.Route` (corners, breadcrumbs), `.SoundMap` (distance field) |
 | `.../Screens/` | `ScreenData`, `Screens` (+ `.Covers`, `.Acrux`, `.Lyrics`, `.Queue`: what the server sends), `NowPlayingScript` (+ `.Pointer`, `.Lyrics`, `.Queue`, `.Drawing`: the LCD scripts), `SearchView` |
+| `api/SpeakerApi.cs` | the file other mods copy to play sounds through the mod; not compiled here ([SPEAKER-API.md](SPEAKER-API.md)) |
 | `MMusicClient.xml`, `MMusicServer.xml` | PluginHub / MagnetarHub manifests (`SourceDirectories`: entry project + `Shared`) |
 | `tools/audio-test/` | the in-game measurement bench ([README](../tools/audio-test/README.md)) |
 | `tools/lyrics-test/` | the lyrics lookup outside the game |
 | `tools/codec-test/` | the ADPCM encoder against the mod's decoder, outside the game |
+| `tools/api-test/` | the speaker API outside the game: `api/SpeakerApi.cs` against the mod's code |
 | `tools/mod-sync.sh` | copy the mod to its publish repo and compile it |
 | `docs/` | design, status, testing; `docs/history/` is a record of removed designs and old logs, not current |
 
@@ -57,7 +59,7 @@ Both compile from source at launch: a plugin change needs a game or server resta
   must compile.
 - **The mod is C# 6 against the game's mod whitelist.** `semod check` (run by `tools/mod-sync.sh`) compiles it the
   way the game does. No native code, no reflection outside the whitelist. Every `.cs` under
-  `Data/Scripts/MMusicSpeaker/`, subfolders included, is one assembly.
+  `Data/Scripts/AudioSpeaker/`, subfolders included, is one assembly.
 - **Partial classes:** `MusicClient`, `Screens` and `NowPlayingScript` are split over several files. Static field
   initializers in different files run in no defined order, so a static field's initializer must not read another
   static field (constants and static methods are fine). New code goes in the file of its concern.
@@ -69,9 +71,9 @@ Both compile from source at launch: a plugin change needs a game or server resta
 - **Lyrics sources:** we copy approaches, not code (Metrolist is GPL-3.0). Don't pose as another app's client.
 - **No loudness normalization by default** (see STATUS, "Open questions").
 
-## The mod (MMusicSpeaker)
+## The mod (AudioSpeaker)
 
-`mod/MMusicSpeaker` in this repo is the **source of truth**. The Workshop item is published from a separate git repo
+`mod/AudioSpeaker` in this repo is the **source of truth**. The Workshop item is published from a separate git repo
 (the "publish repo", default `~/SpaceEngineers/Mods/MMusicSpeaker`), which also holds `deploy.json` and
 `modinfo.sbmi` (they carry the Workshop owner's Steam ID, so they aren't in this repo). The game loads that folder
 as the local mod copy.
@@ -91,6 +93,7 @@ as the local mod copy.
 | [README.md](../README.md) | what MMusic is, setup for hosts and servers, commands, config |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how it works now, with the measurements behind the choices |
 | [SPATIAL-SOUND.md](SPATIAL-SOUND.md) | the mod's walls, doors, corners and sound map |
+| [SPEAKER-API.md](SPEAKER-API.md) | the API for other mods' sounds: use, limits, how it works |
 | [STATUS.md](STATUS.md) | built / seen in game / published, open items. Update it when a state changes |
 | [TESTING.md](TESTING.md) | the bench, the tools, restart vs reload, server checks |
 | [history/](history/) | removed designs and old logs, as a record |

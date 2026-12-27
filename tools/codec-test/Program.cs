@@ -4,7 +4,7 @@
 //   dotnet run -c Release --project tools/codec-test -- song.wav ...  and measures songs (anything ffmpeg reads; 24 s
 //                                                                     from 30 s in, left channel, the plugin's filters)
 //
-// Every packet is decoded by the mod's code and must equal what the encoder expects, sample for sample. Exits 1 if not.
+// The mod's copy of the encoder must write the same packets. Every packet is decoded by the mod's code and must equal what the encoder expects, sample for sample. Exits 1 if not.
 // How to read the columns: docs/ARCHITECTURE.md, "LPC ADPCM".
 using System;
 using System.Collections.Generic;
@@ -50,6 +50,8 @@ namespace CodecTest
             var encoder = new LpcAdpcmEncoder();
             var frame = new short[Frame];
             var packet = new byte[LpcAdpcmEncoder.MaxBytes];
+            var mods = new AudioSpeaker.LpcAdpcmEncoder();   // the mod's copy must write the same packets
+            var modPacket = new byte[AudioSpeaker.LpcAdpcmEncoder.MaxBytes];
             var y = new short[x.Length];
             long bytes = 0;
             var encode = new Stopwatch();
@@ -60,10 +62,16 @@ namespace CodecTest
                 encode.Start();
                 int length = encoder.Encode(frame, Frame, packet, 0);
                 encode.Stop();
+                if (mods.Encode(frame, Frame, modPacket, 0) != length || !modPacket.Take(length).SequenceEqual(packet.Take(length)))
+                {
+                    Console.WriteLine($"{name}: packet {s / Frame} of the mod's encoder differs");
+                    s_failed = true;
+                    return;
+                }
                 byte[] sent = new byte[MessageHeader].Concat(packet.Take(length)).ToArray();
                 bytes += length;
                 decode.Start();
-                short[] got = MMusicSpeaker.LpcAdpcm.Decode(sent, MessageHeader, Frame);
+                short[] got = AudioSpeaker.LpcAdpcm.Decode(sent, MessageHeader, Frame);
                 decode.Stop();
                 if (got == null || !got.SequenceEqual(encoder.Decoded))
                 {
@@ -85,7 +93,7 @@ namespace CodecTest
             var packet = new byte[LpcAdpcmEncoder.MaxBytes];
             int length = new LpcAdpcmEncoder().Encode(Make(n => random.Next(-9000, 9000)), Frame, packet, 0);
             for (int cut = 0; cut < length; cut++)
-                if (MMusicSpeaker.LpcAdpcm.Decode(packet.Take(cut).ToArray(), 0, Frame) != null)
+                if (AudioSpeaker.LpcAdpcm.Decode(packet.Take(cut).ToArray(), 0, Frame) != null)
                 {
                     Console.WriteLine("a packet cut to " + cut + " bytes was taken");
                     s_failed = true;
@@ -93,7 +101,7 @@ namespace CodecTest
             for (int i = 0; i < 2000; i++)
             {
                 random.NextBytes(packet);
-                MMusicSpeaker.LpcAdpcm.Decode(packet, 0, Frame);
+                AudioSpeaker.LpcAdpcm.Decode(packet, 0, Frame);
             }
         }
 

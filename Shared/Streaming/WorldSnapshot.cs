@@ -22,7 +22,7 @@ namespace MMusic.Streaming
     {
         public ulong SteamId;
         public Vector3D Position;
-        public bool HasMod;       // runs the MMusicSpeaker client mod (this plugin's version): gets a stream per jukebox
+        public bool HasMod;       // runs the AudioSpeaker client mod (this plugin's version): gets a stream per jukebox
         public bool TakesOpus;    // their own MMusic plugin decodes Opus for the mod: Opus where the track has it, else ADPCM
         public long CharacterId;  // where "!jb test" plays from
     }

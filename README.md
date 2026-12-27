@@ -1,7 +1,7 @@
 # MMusic: YouTube jukeboxes for Space Engineers
 
 Play YouTube music from jukebox blocks, heard in 3D by **every player, with nothing to install**. A server plugin
-streams the audio to the MMusicSpeaker Workshop mod, which players' games download with the world. LCD screens show
+streams the audio to the AudioSpeaker Workshop mod, which players' games download with the world. LCD screens show
 what's playing, with the cover, lyrics, touch controls and YouTube Music search.
 
 How: whoever is the server runs `yt-dlp` and `ffmpeg`, decodes each jukebox's queue in real time and sends it as
@@ -18,10 +18,10 @@ jukebox, with direction, the vanilla jukebox's fall-off, and muffling through wa
 |---|---|---|
 | Server plugin (`ServerPlugin`) | Magnetar, on the dedicated server | always, on the server |
 | Client plugin (`ClientPlugin`) | Pulsar, on the host's game | streams music only while **your game is the server**: hosting a lobby, or an offline world. On anyone's server with MMusic it gives you Opus sound (below) |
-| MMusicSpeaker mod (Workshop 3858541167) | add it to the world | in every player's game; downloaded with the world |
+| AudioSpeaker mod (Workshop 3858541167) | add it to the world | in every player's game; downloaded with the world |
 | Acrux UI Toolkit (Workshop 3841029557) | comes with the mod (a required item) | touch input on the screens |
 
-Players who join need nothing installed by hand, as long as the world has the MMusicSpeaker mod. Players without it
+Players who join need nothing installed by hand, as long as the world has the AudioSpeaker mod. Players without it
 hear nothing; the server tells them once, in chat, when they're near a playing jukebox.
 
 ## Hosting with Pulsar
@@ -29,19 +29,19 @@ hear nothing; the server tells them once, in chat, when they're near a playing j
 1. Install `yt-dlp` and `ffmpeg` on the PATH (on native Linux the Linux binaries work; on Windows the `.exe`s).
 2. In Pulsar, add the MMusic client plugin (for now as a development folder: see
    [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#loading-it)) and enable it.
-3. Add the MMusicSpeaker mod to the world. Start it in **Online** mode if friends should join.
+3. Add the AudioSpeaker mod to the world. Start it in **Online** mode if friends should join.
 4. Build a jukebox, then `!jb search lofi` and `!jb play 1`. You hear exactly what a joining player hears.
 
 ## Running it on a dedicated server
 
 1. Install the server plugin in Magnetar (or Quasar) and enable it for the instance.
-2. Add the MMusicSpeaker mod (3858541167) to the instance's mods. Acrux comes with it
+2. Add the AudioSpeaker mod (3858541167) to the instance's mods. Acrux comes with it
    (`AutodetectDependencies`, on by default).
 3. `yt-dlp` and `ffmpeg` must be reachable **by the server process**. Quasar may run it with a reduced PATH: set
    full paths in the config if `!jb search` fails. Covers need an ffmpeg with TLS (https).
 4. Start the server once: it writes `<instance>/Storage/MMusic.cfg` with every default. Edit it and restart to
    change them.
-5. When a player joins, the server log shows `<id> has the MMusicSpeaker mod`.
+5. When a player joins, the server log shows `<id> has the AudioSpeaker mod`.
 
 YouTube may block datacenter IPs ("Sign in to confirm you're not a bot"); a home server is usually fine.
 
@@ -99,7 +99,7 @@ to the back of the queue; loop the track and it plays again until you skip it.
 
 ## Volume
 
-With the MMusicSpeaker mod, the music follows your **Game** volume in the audio options (the world sound
+With the AudioSpeaker mod, the music follows your **Game** volume in the audio options (the world sound
 slider), times the jukebox's own slider and your `!jb vol`. It keeps playing when the game window loses focus:
 mods can't see the game's live volume, only the saved setting.
 
@@ -119,7 +119,7 @@ With the **Acrux UI Toolkit** mod (Workshop 3841029557) in the world, the screen
 left-click back, play/pause, skip, stop, replay, loop (off, the queue, this track), queue or lyrics. Tap
 or drag the progress bar to seek, and the volume slider to set the jukebox's volume. The server checks the player stands
 at the screen and may use the jukebox. Without Acrux the screen only shows. Acrux UI Toolkit is a required item of the
-MMusicSpeaker Workshop item, so the server adds it with the mod (dedicated servers: `AutodetectDependencies`, on by
+AudioSpeaker Workshop item, so the server adds it with the mod (dedicated servers: `AutodetectDependencies`, on by
 default).
 
 Under the player, below **Next**, is the next song, and how many more wait. Tap it, or the queue button, to open the

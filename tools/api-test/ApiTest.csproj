@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The mod's speaker API and api/SpeakerApi.cs, outside the game but with its assemblies. See Program.cs for usage. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks></TargetFrameworks>
+    <AssemblyName>ApiTest</AssemblyName>
+    <RootNamespace>ApiTest</RootNamespace>
+    <GameDir>$(Bin64)</GameDir>
+    <DeployRoot></DeployRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../api/SpeakerApi.cs" Link="SpeakerApi.cs" />
+    <Compile Include="../../mod/AudioSpeaker/Data/Scripts/AudioSpeaker/**/*.cs" LinkBase="Mod" />
+    <Reference Include="VRage.Input"><HintPath>$(GameDir)/VRage.Input.dll</HintPath><Private>false</Private></Reference>
+    <AssemblyMetadata Include="GameDir" Value="$(GameDir)" />
+  </ItemGroup>
+  <Import Project="../../GameReferences.targets" />
+</Project>

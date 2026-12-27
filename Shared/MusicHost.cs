@@ -25,7 +25,7 @@ namespace MMusic
     /// Everything the plugin does, shared by both entry points:
     ///  - ServerPlugin (Magnetar): runs on the dedicated server.
     ///  - ClientPlugin (Pulsar): runs only while this game client is the server (hosting a lobby, or offline).
-    ///    Joined to someone else's server it stays idle: the server streams to the MMusicSpeaker mod.
+    ///    Joined to someone else's server it stays idle: the server streams to the AudioSpeaker mod.
     /// Call Update() every simulation frame from the plugin's IPlugin.Update().
     /// </summary>
     public sealed class MusicHost : IDisposable
@@ -47,7 +47,7 @@ namespace MMusic
         private IMyMultiplayer m_modHooked;
         private IMyUtilities m_localModHooked;
         private readonly HashSet<ulong> m_warnedNoMod = new HashSet<ulong>();
-        // Players whose MMusicSpeaker mod said hello with this plugin's version, and whether they take Opus
+        // Players whose AudioSpeaker mod said hello with this plugin's version, and whether they take Opus
         private readonly ConcurrentDictionary<ulong, bool> m_modClients = new ConcurrentDictionary<ulong, bool>();
         private readonly HashSet<ulong> m_wrongVersion = new HashSet<ulong>();   // said hello with another version, and were told
         private int m_tick;
@@ -117,7 +117,7 @@ namespace MMusic
             // Without the mod there's no way to hear the music: say so once per session.
             while (m_engine.NoModNearby.TryDequeue(out ulong id))
                 if (!m_wrongVersion.Contains(id) && m_warnedNoMod.Add(id))
-                    Commands.Reply(id, "A jukebox is playing music here, but you need the MMusicSpeaker mod to hear it. " +
+                    Commands.Reply(id, "A jukebox is playing music here, but you need the AudioSpeaker mod to hear it. " +
                                          "Ask the server admin to add Workshop mod 3858541167 to the world, then rejoin.");
         }
 
@@ -206,7 +206,7 @@ namespace MMusic
                 return;
             }
             if (data[0] == ModProtocol.Hello && OnHello(sender, data))
-                Log.Info($"{sender} has the MMusicSpeaker mod: sending 3D streams, {Codec(sender)}");
+                Log.Info($"{sender} has the AudioSpeaker mod: sending 3D streams, {Codec(sender)}");
         }
 
         /// <summary>A player's mod said hello: answers with our version. True when it's one we can talk to and
@@ -219,10 +219,10 @@ namespace MMusic
             {
                 if (m_wrongVersion.Add(steamId))
                 {
-                    Log.Info($"{steamId} has MMusicSpeaker protocol {version}, this plugin has {ModProtocol.Version}: sending nothing");
+                    Log.Info($"{steamId} has AudioSpeaker protocol {version}, this plugin has {ModProtocol.Version}: sending nothing");
                     Commands.Reply(steamId, version < ModProtocol.Version
-                        ? "Your MMusicSpeaker mod is older than the server's MMusic plugin, so you won't hear jukeboxes. Rejoin to update the mod."
-                        : "The server's MMusic plugin is older than your MMusicSpeaker mod, so you won't hear jukeboxes. Ask the server admin to update it.");
+                        ? "Your AudioSpeaker mod is older than the server's MMusic plugin, so you won't hear jukeboxes. Rejoin to update the mod."
+                        : "The server's MMusic plugin is older than your AudioSpeaker mod, so you won't hear jukeboxes. Ask the server admin to update it.");
                 }
                 return false;
             }
@@ -256,7 +256,7 @@ namespace MMusic
                 return;
             }
             if (data[0] == ModProtocol.Hello && OnHello(local, data))
-                Log.Info($"The host's own MMusicSpeaker mod said hello: the host hears what joining players hear, {Codec(local)}");
+                Log.Info($"The host's own AudioSpeaker mod said hello: the host hears what joining players hear, {Codec(local)}");
         }
 
         // Messages from other players. Fires after the vanilla server has broadcast the message
@@ -352,8 +352,8 @@ namespace MMusic
             ulong local = LocalSteamId;
             sb.AppendLine(IsDedicated ? "Role: dedicated server" : $"Role: game client is server (Pulsar host), host = {local}");
             string remote = m_modClients.ContainsKey(steamId)
-                ? " (remote, MMusicSpeaker mod: 3D streams from each jukebox)"
-                : " (remote, no MMusicSpeaker mod: you can't hear the music)";
+                ? " (remote, AudioSpeaker mod: 3D streams from each jukebox)"
+                : " (remote, no AudioSpeaker mod: you can't hear the music)";
             sb.AppendLine($"You: {steamId}{(steamId == local ? " (host)" : remote)}");
             sb.AppendLine($"Players with the mod: {m_modClients.Count}, {m_modClients.Values.Count(o => o)} of them on Opus. You: {Codec(steamId)}");
 

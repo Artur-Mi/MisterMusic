@@ -9,12 +9,12 @@ start with a repo path such as `Shared/` or `mod/`.
 ## TL;DR: what to build
 
 1. **Ship a Korean bitmap font as a mod font, with a new name** (for example `MMusicKR`), either in the
-   MMusicSpeaker world mod or in a small companion font mod added to the same world. Vanilla needs no
+   AudioSpeaker world mod or in a small companion font mod added to the same world. Vanilla needs no
    plugin for this. Every player downloads the font with the world, as they already do for the audio.
    The same font name works on **LCD sprite text, LCD text mode, chat messages the plugin sends, HUD
    notifications and the new screen-space HUD text API**. For lyrics it is ideal: a new line is just a new
    string, with no per-song assets.
-2. **Draw the lyrics LCD from MMusicSpeaker on each client** (a text surface script or a client-side
+2. **Draw the lyrics LCD from AudioSpeaker on each client** (a text surface script or a client-side
    `DrawFrame`), with text sprites in `MMusicKR`. The plugin sends the lyric lines and timestamps over the
    existing secure mod channel. The mod already knows the playback position.
 3. Keep **romanization** only as a fallback for logs and the server console, plus a "romaji" display option.
@@ -296,7 +296,7 @@ and the plugin's chat text when it targets a world without the font mod.
 
 1. Write `tools/make-kr-font.py`: render KS X 1001 plus ASCII from Noto Sans KR or NanumBarunGothic (OFL;
    ship the license text) into 1024² pages, write `FontData.xml` with vanilla metrics, then `texconv -f DXT5`.
-2. Add `Data/Fonts.sbc` and `Fonts/MMusicKR/*` to MMusicSpeaker, or to a separate "MMusic Fonts" Workshop
+2. Add `Data/Fonts.sbc` and `Fonts/MMusicKR/*` to AudioSpeaker, or to a separate "MMusic Fonts" Workshop
    item, so code updates don't re-download about 4 MB of pages each time.
 3. Switch `Shared/Commands.cs:364` to `MMusicKR_Blue`, and check in game that the chat history screen keeps
    the font too (not verified: `ChatHistory.EnqueueMessageScripted` stores it, `MyHudChat.cs:219`).

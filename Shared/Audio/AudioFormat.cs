@@ -40,7 +40,7 @@ namespace MMusic.Audio
         public static float ChannelGain(Channel channel) => channel == Channel.Mono ? 1f : 0.5f;
 
         /// <summary>
-        /// The same for the MMusicSpeaker mod's streams: 0.707 (-3 dB) per side, so a pair sounds about as loud as
+        /// The same for the AudioSpeaker mod's streams: 0.707 (-3 dB) per side, so a pair sounds about as loud as
         /// one jukebox. Safe there because the mod limits per ear: a side reaches the far ear about 8 dB down, so
         /// even a mono-like song stays under its ceiling between the two. The fallback path has no limiter: 0.5.
         /// </summary>

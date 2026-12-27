@@ -11,7 +11,7 @@ round corners has its own doc: [SPATIAL-SOUND.md](SPATIAL-SOUND.md).
 |---|---|---|
 | Server plugin | the dedicated server (Magnetar) | `ServerPlugin/Plugin.cs`, a thin `IPlugin` around `Shared/` |
 | Client plugin | the game of a player who **is** the server (Pulsar: hosting a lobby, or offline) | `ClientPlugin/Plugin.cs`, the same `Shared/`, idle when joined to someone else's server. On any server it also decodes Opus for the mod in the same game (`OpusService.cs`, [below](#opus-for-players-with-the-plugin)) |
-| MMusicSpeaker mod | every player's game (Workshop 3858541167, downloaded with the world) | `mod/MMusicSpeaker/Data/Scripts/MMusicSpeaker/` |
+| AudioSpeaker mod | every player's game (Workshop 3858541167, downloaded with the world) | `mod/AudioSpeaker/Data/Scripts/AudioSpeaker/` |
 | Acrux UI Toolkit | every player's game (Workshop 3841029557, a required item of the mod) | not ours: gives the mod's LCD scripts touch input |
 
 The plugins do everything that needs the network, YouTube or external tools; the mod only plays audio and draws
@@ -113,7 +113,7 @@ players (the mod limits per ear), 0.5 (`ChannelGain`) on the LocalSink path, as 
 scale. The pair has one volume (`MusicHost.SyncVolume`, every snapshot): whichever slider moved, the server sets
 the other to match. Links live in memory only, so a restart drops them.
 
-## Client mod (MMusicSpeaker)
+## Client mod (AudioSpeaker)
 
 Spatial sound (walls, doors, corners, vacuum, the sound map, the debug line) has its own doc:
 [SPATIAL-SOUND.md](SPATIAL-SOUND.md), with its build-by-build history in
@@ -139,7 +139,7 @@ hand.
 3. The mod decodes the data and plays it from the jukebox, through live-panned virtual speakers (below).
 4. Players without the mod hear nothing. The server tells them once in chat when they're near a playing jukebox.
 
-**Code:** `mod/MMusicSpeaker` (the mod: `MusicClient.cs`, `Audio/`, `Spatial/`), `Shared/Net/ModProtocol.cs` (message layout),
+**Code:** `mod/AudioSpeaker` (the mod: `MusicClient.cs`, `Audio/`, `Spatial/`), `Shared/Net/ModProtocol.cs` (message layout),
 `Shared/Audio/` (encoders), `StreamEngine.EmitModStreams`. Each (jukebox, channel) is encoded once per tick
 and the same bytes go to every mod player in range. Every packet carries the ADPCM state, so late joiners and lost
 packets need nothing special. The mod stops a stream after 2 s without data. A single jukebox goes out as one mono
@@ -239,6 +239,7 @@ over the mask:
 | Rice codes, order 24, shaped noise (**chosen**) | 41.0 dB | -24.0 dB | -21.1 dB | 0.5% |
 
 The three middle rows are from a prototype. The plain SNR hardly moves: there is about as much noise as before, but under the music.
+In game two of these songs came out the same way ([results](../tools/audio-test/README.md#results-so-far)).
 What is left over the mask is treble noise near 20 dB SPL in the gaps between drum hits, with full scale at 90; in the
 worst 1% of frames of one song (funk) it is 5 dB more than before.
 
@@ -359,7 +360,7 @@ its place; going to ADPCM has no gap, going to Opus the 70 to 90 ms above. `Opus
 **Measured** (2026-12-21, Pulsar bench, native Linux, OpenAL, the host through its own mod):
 - Pair starts out of step: 0 of 200 on Opus, 0 of 100 on ADPCM. The pair also stayed in step through stalls of 150 to
   400 ms, seeks, and 8 codec switches in a row.
-- 1 kHz tone through the whole chain: THD+N -42.4 dB (Opus encode at 96 kbps), -41.5 dB (ADPCM).
+- 1 kHz tone through the whole chain (2026-12-23): THD+N -42.5 dB (Opus encode at 96 kbps), -76.9 dB (LPC ADPCM).
 - Recordings match the source file (correlation 0.9998), and pause and resume lose nothing.
 - Four listeners on one engine in the running game, two of each codec, one arriving late and one switching twice: each
   got its own codec, and the late one's samples equal the other's once it settled.

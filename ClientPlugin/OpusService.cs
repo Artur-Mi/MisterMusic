@@ -12,7 +12,7 @@ using VRage.Game.ModAPI;
 namespace MMusic.Client
 {
     /// <summary>
-    /// What this plugin does for the MMusicSpeaker mod in the same game, on any server: the two things Opus needs that
+    /// What this plugin does for the AudioSpeaker mod in the same game, on any server: the two things Opus needs that
     /// a mod can't do, native decoding and voices at 48 kHz. The mod still receives the packets, mixes, pans and keeps
     /// time. It tells the server it takes Opus once it has this offer.
     ///

@@ -18,7 +18,7 @@ namespace MMusic.Audio
     /// Sample n is predicted from the min(n, 24) before it: the reflection coefficients give the predictor of every
     /// order on the way to 24, so the packet needs no history. All of it is integer arithmetic, the same in every runtime.
     ///
-    /// The decoder is the mod's (mod/MMusicSpeaker/.../Audio/LpcAdpcm.cs): keep Extend, the tables and the k rule in
+    /// The decoder is the mod's (mod/AudioSpeaker/.../Audio/LpcAdpcm.cs): keep Extend, the tables and the k rule in
     /// step with it. tools/codec-test runs this encoder against that decoder.
     /// </summary>
     public sealed class LpcAdpcmEncoder

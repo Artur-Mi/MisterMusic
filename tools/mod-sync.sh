@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy the MMusicSpeaker mod from this repo (the source of truth) to its publish repo, and check it compiles.
+# Copy the AudioSpeaker mod from this repo (the source of truth) to its publish repo, and check it compiles.
 #
 # The publish repo (default ~/SpaceEngineers/Mods/MMusicSpeaker, override with MOD_PUBLISH_DIR) is a git repo
 # that semod publishes from; the game also loads it as the "local" mod copy. This script never commits or
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-src="$repo/mod/MMusicSpeaker"
+src="$repo/mod/AudioSpeaker"
 dst="${MOD_PUBLISH_DIR:-$HOME/SpaceEngineers/Mods/MMusicSpeaker}"
 
 [[ -d "$dst/.git" ]] || { echo "No publish repo at $dst (set MOD_PUBLISH_DIR)" >&2; exit 1; }
