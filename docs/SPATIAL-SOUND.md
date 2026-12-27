@@ -27,8 +27,8 @@ rate), works out each stream's gain at every speaker itself, every frame, and ad
 
 | Audio mode | Speakers | Fixed to | Chosen by |
 |---|---|---|---|
-| `xaudio` (Windows, Proton; default) | 8, a ring 45° apart | the head | `/mm mode xaudio` |
-| `openal` (native Linux, Pulsar's LinuxCompat) | 14: 6 axes and 8 cube corners | the world | `/mm mode openal` |
+| `xaudio` (Windows, Proton) | 8, a ring 45° apart | the head | default, or `/mm mode xaudio` |
+| `openal` (native Linux, Pulsar's LinuxCompat) | 14: 6 axes and 8 cube corners | the world | the `LINUX` symbol, or `/mm mode openal` |
 
 In OpenAL mode a direction feeds the speakers by `dot²` (`AlSharpness`; `dot³` gave one speaker 57 % of a sound
 behind you, and with the makeup below its samples reached full scale), so the nearest ones carry it, plus a head

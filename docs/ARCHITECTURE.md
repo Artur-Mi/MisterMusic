@@ -274,10 +274,11 @@ the vanilla one (`ModStereoSpread = 0`).
   voice an OpenAL source at that position. So speakers stay world-fixed: six at +-X, +-Y, +-Z, panned by the world
   direction (gain = positive component, equal power for free), which also covers up and down. OpenAL's listener
   orientation only changes when some 3D voice is set up, so the mod restarts a silent "heartbeat" voice every tick.
-- A mod can't tell the backends apart: LinuxCompat rewrites mod source (`WindowsSemanticsRewriter`) so mods see
+- A running mod can't tell the backends apart: LinuxCompat rewrites mod source (`WindowsSemanticsRewriter`) so mods see
   Windows paths (`C:\users\steamuser\…`, as on Proton), `\r\n` for `Environment.NewLine`, and a Windows
-  `Stopwatch`. So XAudio2 mode is the default, and a native-Linux player types `/mm mode openal` once; the choice is
-  saved in the mod's local storage (`audio-mode.txt`). `/mm debug` shows the pan.
+  `Stopwatch`. But Pulsar (2.4.0 and later, `Tools.GetCompilationSymbols`) compiles every mod with `LINUX` defined when it
+  runs natively on Linux, and not under Proton, so the mod's default mode is an `#if LINUX` constant. `/mm mode` overrides
+  it; that choice is saved in the mod's local storage (`audio-mode.txt`). `/mm debug` shows the pan.
 - Confirmed in game (2026-12-18): in OpenAL mode on LinuxCompat, direction is right on all sides.
 - Head-fixed speakers on LinuxCompat rotate twice: front and back come out right (stereo can't tell them apart)
   and sides are off by the turn angle. That was the second test's result.

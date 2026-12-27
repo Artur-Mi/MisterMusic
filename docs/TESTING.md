@@ -50,7 +50,8 @@ Details, scenarios and measured results: [tools/audio-test/README.md](../tools/a
   and door state. How to read it: [SPATIAL-SOUND.md, "Reading the debug line"](SPATIAL-SOUND.md#reading-the-debug-line).
 - `/mm codec opus|adpcm`: which codec you get, while the music plays. On the Pulsar bench the default is Opus, so choose
   `adpcm` to test or measure what players with only the mod hear.
-- `/mm mode openal`: native-Linux players (Pulsar LinuxCompat); the mod can't detect it.
+- `/mm mode openal|xaudio`: overrides the detected mode (native Linux or not) and saves it in `audio-mode.txt` in the mod's
+  local storage. Move that file away to test the detection; the log line `[AudioSpeaker] detected mode` shows it.
 - LinuxCompat also swaps the mod's `Stopwatch` (10 MHz here, its own origin) but not SeMcp's (1 GHz). A probe that
   compares the mod's timestamps with its own `Stopwatch` is wrong, and wrong by a few samples between streams too;
   call the mod's own helpers by reflection (`MusicClient.Ticks(1.0)` for the frequency, `TicksToSamples`).

@@ -67,8 +67,8 @@ YouTube may block datacenter IPs ("Sign in to confirm you're not a bot"); a home
 | `LeadMs`, `PrebufferFrames` | 300, 50 | streaming lead and decode-ahead buffer (60 ms frames) |
 | `SamplesFolder` | empty | a folder whose files `!jb sample <name>` plays, for the test bench |
 
-Players on native Linux (Pulsar's LinuxCompat) type `/mm mode openal` once: the mod can't detect it, and remembers
-the choice. Windows and Proton need nothing.
+The mod sees by itself whether the game runs natively on Linux (Pulsar 2.4.0 or later). If it chose wrong, `/mm mode
+openal` (native Linux) or `/mm mode xaudio` (Windows, Proton) sets it by hand, and is remembered.
 
 ## Better sound with the plugin: Opus
 

@@ -116,6 +116,14 @@ namespace AudioSpeaker
 
         private const string ModeFile = "audio-mode.txt";
 
+        // Pulsar (2.4.0 and later) compiles mods with LINUX defined when the game runs natively on Linux, so on OpenAL, and
+        // not under Proton. Keep it to this constant: semod check compiles without the symbol and sees only the other side.
+#if LINUX
+        private const string DefaultMode = "openal";
+#else
+        private const string DefaultMode = "xaudio";
+#endif
+
         private static string LoadMode()
         {
             try
@@ -199,13 +207,11 @@ namespace AudioSpeaker
                 else
                     Screens.SendToServer = p => MyAPIGateway.Multiplayer.SendMessageToServer(Channel, p, true);
                 Screens.ResolveAcrux();
-                // A mod can't detect LinuxCompat: it rewrites mod code to see Windows paths, NewLine and Stopwatch. So the
-                // player picks once with "/mm mode", saved on this machine; XAudio2 (Windows, Proton) is the default.
+                // A mode set by hand with "/mm mode" is saved on this machine and wins over the detected one.
                 string saved = LoadMode();
-                m_openAl = saved == "openal";
-                MyLog.Default.WriteLine("[AudioSpeaker] saved mode '" + (saved ?? "") + "' -> " + ModeName);
-                MyAPIGateway.Utilities.ShowMessage("MMusic", "3D audio: " + ModeName +
-                    (saved == null ? ". Native Linux (Pulsar LinuxCompat)? Type /mm mode openal once." : ""));
+                m_openAl = (saved ?? DefaultMode) == "openal";
+                MyLog.Default.WriteLine("[AudioSpeaker] " + (saved == null ? "detected mode" : "mode saved by /mm mode") + " -> " + ModeName);
+                MyAPIGateway.Utilities.ShowMessage("MMusic", "3D audio: " + ModeName);
             }
 
             bool helloNow = m_helloNow;
