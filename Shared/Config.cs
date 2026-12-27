@@ -72,6 +72,12 @@ namespace MMusic
         public bool HostUsesMod = true;
 
         /// <summary>
+        /// Pulsar plugin: true (default) adds the AudioSpeaker Workshop mod to every world you host or play alone, so
+        /// joining players get it too. It isn't written to the save. False: only worlds that have the mod use it.
+        /// </summary>
+        public bool AddModToWorld = true;
+
+        /// <summary>
         /// Test bench: a folder of audio files that "!jb sample name" plays on the nearest jukebox, without yt-dlp
         /// (tools/audio-test/samples). Empty (default): off, so nobody can make the server read local files.
         /// </summary>

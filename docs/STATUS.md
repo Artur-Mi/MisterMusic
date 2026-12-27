@@ -11,7 +11,7 @@ Last updated: 2026-12-27.
 | Part | Where it runs from | Latest |
 |---|---|---|
 | Server / client plugin | compiled from this repo's source by Magnetar / Pulsar (dev folder); no hub release yet | this repo |
-| AudioSpeaker mod | Workshop 3858541167 (unlisted), its title there still the old name, MMusicSpeaker | `1e5e285` (publish repo), 2026-12-27, protocol 12: OpenAL mode by itself on native Linux. The same day `9ebe685`: renamed, the speaker API, shared voices. Before them `ef94167`, 2026-12-23: screens, lyrics, search, queue, Opus with the plugin, LPC ADPCM |
+| AudioSpeaker mod | Workshop 3858541167 (unlisted) | `a6ac4ec` (publish repo), 2026-12-27: preview image only. The same day `1e5e285`, protocol 12: OpenAL mode by itself on native Linux. Also `9ebe685`: renamed, the speaker API, shared voices. Before them `ef94167`, 2026-12-23: screens, lyrics, search, queue, Opus with the plugin, LPC ADPCM |
 
 The published mod speaks protocol 12, the same as this plugin, and works with no other: a server still on an older plugin
 has to update it (restart, so the loader compiles this source). The upload has not been run on a server or by a remote player yet.
@@ -40,6 +40,7 @@ has to update it (restart, so the loader compiles this source). The upload has n
 | Stereo pairs stay in step after seeks and stalls (frame numbers on packets, one timeline in the mod) | yes | on the Pulsar bench, OpenAL ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-audiospeaker)) | XAudio2 mode; a DS client over the network (jitter) |
 | XAudio2 mode (Windows, Proton) | yes | not since the 8-speaker change | a listen on a real Windows client |
 | Speaker API: other mods and plugins hand over plain sound ([SPEAKER-API.md](SPEAKER-API.md)), for the player's own game alone or, where the world runs, for everyone in range (sent as LPC ADPCM) | yes; what is queued, sent and received checked outside the game (`tools/api-test`) | on the Pulsar bench, OpenAL, by recording ([results](../tools/audio-test/README.md#results-so-far)): at a point, on a character, on a block, in the head, moving, stop, queue, 32 at once, over music, in vacuum, for all on a host | a dedicated server with a joined player; a real mod or plugin using it (MisterBot first); a listening test; XAudio2; walls for characters |
+| A Pulsar host's plugin adds the AudioSpeaker Workshop mod to its worlds, not to their saves (`AddModToWorld`) | yes | on the Pulsar bench (native Linux, 2026-12-27): a world without the mod, with it, with a local copy (one AudioSpeaker each time); the saved files; a private lobby's mod list and what a joining player is sent | a real joining player; Acrux coming along as the Required Item (set on the page after this test) |
 | OpenAL mode chosen by itself on native Linux, by Pulsar's `LINUX` symbol; `/mm mode` still overrides | yes | yes, on the Pulsar bench (native Linux, 2026-12-27): a world loaded without a saved mode | Proton |
 | Shared voices: all streams of a rate mixed into one set (14 voices on OpenAL, 8 on XAudio2) instead of a set each ([SPATIAL-SOUND.md](SPATIAL-SOUND.md#speakers-and-fall-off)) | yes; against the old mixer outside the game: the same samples to within 1 of 32768 while the limiter rests, 32 dB or more below the music while it works or the head turns | on the Pulsar bench, OpenAL, by recording ([results](../tools/audio-test/README.md#results-so-far)): levels as before, a pair in step through seeks and a pause in both codecs, stalls, 25 starts, Opus next to 24 kHz sounds; and by ear, a song on the pair (native Linux, 2026-12-27) | XAudio2 on a real Windows client (the 8 speakers' code ran on the bench, on OpenAL voices) |
 | The mod renamed from MMusicSpeaker to AudioSpeaker (folder, namespace, log lines) | yes | yes, on the Pulsar bench, also the plugin from before the rename with the renamed mod | the Workshop title; a mode or codec saved under the old name is forgotten, as the game keeps a mod's settings under its script folder's name |
@@ -48,8 +49,8 @@ has to update it (restart, so the loader compiles this source). The upload has n
 ## To do before the next mod release
 
 1. The open checks above for screens, lyrics and search, with the current plugin.
-2. On the Workshop page of 3858541167: Acrux UI Toolkit (3841029557) as a Required Item, if not set yet (semod
-   can't set dependencies).
+2. Workshop page of 3858541167: Acrux UI Toolkit (3841029557) is a Required Item; the preview image and the
+   description are up (2026-12-27). Still unlisted.
 3. `tools/mod-sync.sh`, commit in the publish repo, `semod publish` (only on the maintainer's go-ahead).
 
 ## Open questions and ideas

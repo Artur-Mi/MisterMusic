@@ -5,11 +5,11 @@
     <RepoId>Artur-Mi/MisterMusic</RepoId>
     <FriendlyName>MMusic (YouTube Jukebox)</FriendlyName>
     <Author>Artur-Mi</Author>
-    <Tooltip>Stream YouTube music from jukeboxes when you host. Players need only the AudioSpeaker mod in the world.</Tooltip>
-    <Description>Stream YouTube music from jukeboxes when you host. Players need only the AudioSpeaker mod in the world.
+    <Tooltip>Stream YouTube music from jukeboxes when you host. Players who join need no plugin.</Tooltip>
+    <Description>Stream YouTube music from jukeboxes when you host. Players who join need no plugin.
 
-        Players hear it in 3D through the AudioSpeaker Workshop mod (3858541167), which they download with the world:
-        nothing to install by hand. Now-playing LCD screens with covers, lyrics and touch search (Acrux UI Toolkit).
+        Players hear it in 3D through the AudioSpeaker Workshop mod (3858541167). The plugin adds it to the worlds you
+        host, and they download it when they join: nothing to install by hand. Now-playing LCD screens with covers, lyrics and touch search (Acrux UI Toolkit).
         On someone else's server with MMusic, this plugin gives you better sound: Opus at 48 kHz.
         To host, needs yt-dlp and ffmpeg on the PATH of the machine running the plugin.
         Chat commands: !jb search, play, playlist, pause, resume, skip, stop, replay, seek, loop, queue, vol, link, debug.

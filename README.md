@@ -18,7 +18,7 @@ jukebox, with direction, the vanilla jukebox's fall-off, and muffling through wa
 |---|---|---|
 | Server plugin (`ServerPlugin`) | Magnetar, on the dedicated server | always, on the server |
 | Client plugin (`ClientPlugin`) | Pulsar, on the host's game | streams music only while **your game is the server**: hosting a lobby, or an offline world. On anyone's server with MMusic it gives you Opus sound (below) |
-| AudioSpeaker mod (Workshop 3858541167) | add it to the world | in every player's game; downloaded with the world |
+| AudioSpeaker mod (Workshop 3858541167) | a Pulsar host's plugin adds it by itself; on a dedicated server, add it to the world | in every player's game; downloaded with the world |
 | Acrux UI Toolkit (Workshop 3841029557) | comes with the mod (a required item) | touch input on the screens |
 
 Players who join need nothing installed by hand, as long as the world has the AudioSpeaker mod. Players without it
@@ -29,7 +29,8 @@ hear nothing; the server tells them once, in chat, when they're near a playing j
 1. Install `yt-dlp` and `ffmpeg` on the PATH (on native Linux the Linux binaries work; on Windows the `.exe`s).
 2. In Pulsar, add the MMusic client plugin (for now as a development folder: see
    [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#loading-it)) and enable it.
-3. Add the AudioSpeaker mod to the world. Start it in **Online** mode if friends should join.
+3. Load the world, in **Online** mode if friends should join. The plugin adds the AudioSpeaker mod to it by itself, so
+   friends download it when they join; it isn't written to your save (`AddModToWorld`).
 4. Build a jukebox, then `!jb search lofi` and `!jb play 1`. You hear exactly what a joining player hears.
 
 ## Running it on a dedicated server
@@ -59,6 +60,7 @@ YouTube may block datacenter IPs ("Sign in to confirm you're not a bot"); a home
 | `Opus` | true | in a player's own game: take Opus instead of ADPCM |
 | `OpusKbps` | 96 | on the server: bitrate for audio that isn't Opus already. YouTube's usually is, and goes out as it came |
 | `HostUsesMod` | true | a Pulsar host plays its own music through its mod, like a joining player |
+| `AddModToWorld` | true | a Pulsar host's worlds get the AudioSpeaker Workshop mod by themselves, unless they have it. Not saved with the world |
 | `ScreenRange` | 300 | metres: who gets screen data, and how far a screen may be from its jukebox |
 | `ArtSize` | 128 | cover size in pixels; 0 = no covers |
 | `Lyrics` | true | false = no lyrics lookups |

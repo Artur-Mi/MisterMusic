@@ -122,6 +122,17 @@ Spatial sound (walls, doors, corners, vacuum, the sound map, the debug line) has
 Players' games download a server's Workshop mods when they join, so a mod still needs nothing installed by
 hand.
 
+**On a Pulsar host the plugin adds the mod to the world itself** (`ClientPlugin/WorldMod.cs`, `AddModToWorld`), for every
+world the player hosts or plays alone. Pulsar's own client mods (a `ModPlugin` in the hub, `DependencyIds`) load in that
+player's game only, so joining players wouldn't get it.
+- In the menu it downloads or updates the mod and its required items with the game's own `MyWorkshop` code.
+- `MySession.LoadingStep` (`PROGRESS_STEP2`) comes right before the session loads its mods, also for a new world: the game
+  loads a template for it. There the mod goes into `MySession.Mods`, the list the game loads and gives to joining players and the lobby.
+- It adds nothing if the list has the mod already, or a local copy of it: two would both play.
+- `OnSavingCheckpoint` leaves it out of the save, which is a checkpoint made while `IsSaveInProgress`, without `Clients`.
+  A joining player's checkpoint has `Clients`, but not while the host is alone in the lobby.
+  A mod the player added by hand is another object, so it stays in the save.
+
 **What the mod is allowed to do** (checked in `MySpaceGameDefaultIlChecker`):
 - **Play audio:** the whole `Sandbox.Game.Entities` namespace is whitelisted for mods (anchored on
   `MyEntityExtensions`). That includes `MyEntity3DSoundEmitter.PlaySound(byte[] pcm, volume, maxDistance)`, the

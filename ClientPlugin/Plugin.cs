@@ -13,15 +13,16 @@ using System.Reflection;
 namespace MMusic.Client
 {
     /// <summary>
-    /// Entry point for Pulsar (game client). Two parts: the jukebox server (MusicHost), active only while this client is
-    /// the server (hosting a lobby, or an offline world), and Opus for this player's own AudioSpeaker mod
-    /// (OpusService), on any server.
+    /// Entry point for Pulsar (game client). Three parts: the jukebox server (MusicHost), active only while this client is
+    /// the server (hosting a lobby, or an offline world); the AudioSpeaker mod for those worlds (WorldMod); and Opus for
+    /// this player's own AudioSpeaker mod (OpusService), on any server.
     /// </summary>
     // ReSharper disable once UnusedType.Global
     public class Plugin : IPlugin
     {
         private MusicHost m_host;
         private OpusService m_opus;
+        private WorldMod m_worldMod;
         private bool m_failed;
 
         public void Init(object gameInstance)
@@ -31,6 +32,7 @@ namespace MMusic.Client
             Config config = ConfigFile.Load(configPath);
             m_host = new MusicHost(config);
             m_opus = new OpusService(config);
+            m_worldMod = new WorldMod(config);
             Log.Info("Loaded (Client, spike build)");
         }
 
@@ -39,6 +41,7 @@ namespace MMusic.Client
             if (m_failed) return;
             try
             {
+                m_worldMod.Update();
                 m_opus.Update();
                 m_host.Update();
             }
@@ -49,6 +52,7 @@ namespace MMusic.Client
                 m_failed = true;
                 try { m_host.Dispose(); } catch { }
                 try { m_opus.Dispose(); } catch { }
+                try { m_worldMod.Dispose(); } catch { }
             }
         }
 
@@ -58,6 +62,8 @@ namespace MMusic.Client
             m_host = null;
             m_opus?.Dispose();
             m_opus = null;
+            m_worldMod?.Dispose();
+            m_worldMod = null;
         }
     }
 }
