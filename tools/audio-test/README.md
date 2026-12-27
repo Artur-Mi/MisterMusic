@@ -148,6 +148,32 @@ AudioSpeaker mod (`~/SpaceEngineers/Mods/MMusicSpeaker`, not the Workshop one) a
 
 ## Results so far
 
+2026-12-27, shared voices and the speaker API (mod `ea71c7e`), closed loop, OpenAL mode, test station. One probe script for each
+recording instead of `run.py`'s polling, so no dropouts of the bench's own:
+
+| Check | Result |
+|---|---|
+| `tone1k` at 2.5 m, ADPCM | −4.5 dB, −73.6 dB THD+N, no gaps: as before |
+| The same in Opus | −42.5 dB THD+N, all of it the encoder's: the plugin's ffmpeg command outside the game gives the same number and pattern |
+| `pink`: hall-10, wall-heavy, door, corner, space-out | −6.4, −30.4, −21.3, −15.4 dB, silent (before: −6.4, −30.8, −21.5, −15.5, silent) |
+| The pair, one mono noise on both sides, three seeks and a pause, both codecs | in step to the sample every time; 46 to 64 ms gap for a seek |
+| `fullscale` on the hall, the pair and the wall room at once, head spinning | peak 0.74, limiter down to 0.54, no clicks |
+| Game stalls of 250 and 900 ms | a gap as long as the stall (350 and 910 ms), then clean |
+| 25 starts and stops | the next tone is clean: no voices leaked |
+| Speaker API, 1 kHz: 5 m right / left / ahead | L−R −7.3 / +7.3 / 0 dB; from left to right in 3 s: smooth |
+| In the head; on the character; on a block | exact level of the file; heard in place; heard in place |
+| Stop; two sounds queued | stopped 0.5 s in, 0.52 s are heard, no click; no gap between them |
+| Two API sounds (own, for all) over Opus music | both rates at once, each at a steady level |
+| 32 API sounds at once | 0.22 ms per update on average, 0.65 at most (1: 0.03, 8: 0.09); the 33rd is refused until one goes silent |
+| The encoder inside the mod | 0.27 ms per 60 ms frame (median) |
+| In vacuum | a sound at a point is muffled and without direction, one in the head is as in air |
+| World closed with 6 sounds playing | no errors, the next world plays |
+
+`/mm mode xaudio` on native Linux runs the code for the 8 speakers, but on OpenAL voices, which don't turn with the head: only sound
+that starts after the head has turned is heard from the right side there.
+
+Stepping from air into vacuum by `go` lets 0.4 s of the first sound through while the mod notices. Recordings from before have it too.
+
 2026-12-23, LPC ADPCM (protocol 12), closed loop, OpenAL mode, test station. Two of the game's own songs from
 `hall-2.5`, the recording against what went into the encoder, by the hearing model of `tools/codec-test`. For "before" the song
 went through the old 5-bit block codec first and was then played with the new one, which adds little of its own:

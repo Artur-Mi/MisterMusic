@@ -58,7 +58,7 @@ A plugin often makes its sound on another thread: hand it over with `MyAPIGatewa
   realistic sound it is muffled and without direction, but always heard.
 - **32 sources at once** on a player's game (`MaxApiStreams`), its own and the server's together; one more isn't heard,
   unless one of them has gone silent. All sounds share one set of voices, so what a source costs is the time to mix it:
-  about 0.02 ms per update each, outside the game and without walls.
+  32 of them take 0.22 ms per update on average in the game, 8 take 0.09 ms (without walls).
 - 32 speakers for all at once (`MaxSharedPlaying`). Two minutes waiting per source. If its entity goes, the rest of the sound is dropped.
 - Game thread only.
 

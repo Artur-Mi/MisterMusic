@@ -39,14 +39,14 @@ has to update it (restart, so the loader compiles this source). The upload has n
 | Stereo pairs | yes | yes (pause/resume cycles, levels within 2 dB) | links are kept in memory only, lost on restart |
 | Stereo pairs stay in step after seeks and stalls (frame numbers on packets, one timeline in the mod) | yes | on the Pulsar bench, OpenAL ([ARCHITECTURE.md](ARCHITECTURE.md#client-mod-audiospeaker)) | XAudio2 mode; a DS client over the network (jitter) |
 | XAudio2 mode (Windows, Proton) | yes | not since the 8-speaker change | a listen on a real Windows client |
-| Speaker API: other mods and plugins hand over plain sound ([SPEAKER-API.md](SPEAKER-API.md)), for the player's own game alone or, where the world runs, for everyone in range (sent as LPC ADPCM) | yes; what is queued, sent and received checked outside the game (`tools/api-test`) | no | everything in game: a clip on a character and a block, in the head, moving while it plays, stop, many at once, together with music; a dedicated server with a joined player; the encoder's cost inside the mod; XAudio2 mode; then MisterBot as the first user; walls for characters |
-| Shared voices: all streams of a rate mixed into one set (14 voices on OpenAL, 8 on XAudio2) instead of a set each ([SPATIAL-SOUND.md](SPATIAL-SOUND.md#speakers-and-fall-off)) | yes; against the old mixer outside the game: the same samples to within 1 of 32768 while the limiter rests, 32 dB or more below the music while it works or the head turns | no | everything in game: a pair in step, seeks, stalls, Opus next to ADPCM, XAudio2 mode |
-| The mod renamed from MMusicSpeaker to AudioSpeaker (folder, namespace, log lines) | yes | no | the Workshop title; players on native Linux type `/mm mode openal` once more, as the game keeps a mod's settings under its script folder's name |
+| Speaker API: other mods and plugins hand over plain sound ([SPEAKER-API.md](SPEAKER-API.md)), for the player's own game alone or, where the world runs, for everyone in range (sent as LPC ADPCM) | yes; what is queued, sent and received checked outside the game (`tools/api-test`) | on the Pulsar bench, OpenAL, by recording ([results](../tools/audio-test/README.md#results-so-far)): at a point, on a character, on a block, in the head, moving, stop, queue, 32 at once, over music, in vacuum, for all on a host | a dedicated server with a joined player; a real mod or plugin using it (MisterBot first); a listening test; XAudio2; walls for characters |
+| Shared voices: all streams of a rate mixed into one set (14 voices on OpenAL, 8 on XAudio2) instead of a set each ([SPATIAL-SOUND.md](SPATIAL-SOUND.md#speakers-and-fall-off)) | yes; against the old mixer outside the game: the same samples to within 1 of 32768 while the limiter rests, 32 dB or more below the music while it works or the head turns | on the Pulsar bench, OpenAL, by recording ([results](../tools/audio-test/README.md#results-so-far)): levels as before, a pair in step through seeks and a pause in both codecs, stalls, 25 starts, Opus next to 24 kHz sounds | a listening test; XAudio2 on a real Windows client (the 8 speakers' code ran on the bench, on OpenAL voices) |
+| The mod renamed from MMusicSpeaker to AudioSpeaker (folder, namespace, log lines) | yes | yes, on the Pulsar bench, also the plugin from before the rename with the renamed mod | the Workshop title; players on native Linux type `/mm mode openal` once more, as the game keeps a mod's settings under its script folder's name |
 | `LocalSink` (host without the mod) | yes | yes | frozen-3D flaw; passes `VolumeVoiceChat` (up to 5) as volume; could reuse the mod's panning |
 
 ## To do before the next mod release
 
-1. A game restart with the current plugin, then the open checks above for screens, lyrics and search.
+1. The open checks above for screens, lyrics and search, with the current plugin.
 2. On the Workshop page of 3858541167: Acrux UI Toolkit (3841029557) as a Required Item, if not set yet (semod
    can't set dependencies).
 3. `tools/mod-sync.sh`, commit in the publish repo, `semod publish` (only on the maintainer's go-ahead).
@@ -65,6 +65,8 @@ has to update it (restart, so the loader compiles this source). The upload has n
 - Settings in Quasar's own configuration page instead of only `MMusic.cfg`, the download limits (`TracksAhead`,
   `MaxDownloads`, `AheadPauseSeconds`, `DownloadBackoffSeconds`) among them.
 - Korean (Hangul) lyrics and chat: [research/korean-text.md](research/korean-text.md).
+- AudioSpeaker's sounds raytraced, for players with the Raytraced Audio plugin: it needs an API there first
+  ([research/raytraced-audio.md](research/raytraced-audio.md)).
 - `run.py pair` and `run.py watch` haven't been run with a stereo pair.
 - `tools/audio-test/gen-samples.sh` doesn't make `lr-swap` and `tone1k-long`, which some results used.
 - Spatial sound's own list: [SPATIAL-SOUND.md, "Known limits"](SPATIAL-SOUND.md#known-limits-and-open-questions).

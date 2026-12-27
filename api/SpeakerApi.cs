@@ -194,7 +194,7 @@ namespace AudioSpeakerApi
             /// <summary>
             /// Plays this after what it still has. Hand over a whole sound, or pieces as they come: then the first with 0.2 s or
             /// more, as it goes silent whenever it runs out. False when it can't be played: the entity isn't here, too many
-            /// speakers play already (8, or 32 for all), or two minutes are waiting.
+            /// speakers play already (32), or two minutes are waiting.
             /// </summary>
             public bool Play(byte[] pcm)
             {
